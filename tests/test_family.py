@@ -24,6 +24,26 @@ def test_family_and_generations():
     assert gen["A"] == 0 and gen["C"] == 1 and gen["D"] == 2 and gen["M"] == 3 and gen["X"] == 0
 
 
+def test_replay_starts_with_the_whole_parcel():
+    steps = [
+        {"operation": "Original", "record": None, "parents": [], "children": ["A", "X"]},
+        {"operation": "Split", "record": "r1", "parents": ["A"], "children": ["B", "C"]},
+        {"operation": "Split", "record": "r2", "parents": ["C"], "children": ["D", "E"]},
+        {"operation": "Merge", "record": "r3", "parents": ["D", "X"], "children": ["M"]},
+    ]
+    retired = {"A": "r1", "C": "r2", "D": "r3", "X": "r3"}
+    assert F.parcels_in_force(steps, 0, retired) == {"A", "X"}
+    assert F.parcels_in_force(steps, 1, retired) == {"B", "C", "X"}
+    assert F.parcels_in_force(steps, 2, retired) == {"B", "D", "E", "X"}
+    assert F.parcels_in_force(steps, 3, retired) == {"B", "E", "M"}
+    # a condo stays on the land parcel
+    stack = [
+        {"operation": "Original", "record": None, "parents": [], "children": ["A"]},
+        {"operation": "Stack", "record": "r", "parents": ["A"], "children": ["U"]},
+    ]
+    assert F.parcels_in_force(stack, 1, {}) == {"A", "U"}
+
+
 def test_events_sorted_by_date_undated_last():
     dates = {"r1": "1998-04-02", "r2": "2010-07-15"}
     ev = F.events(EDGES, {"A", "B", "C", "D", "E", "M", "X"}, dates, {"r3": "Combination"})

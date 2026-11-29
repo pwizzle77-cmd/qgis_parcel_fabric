@@ -3,10 +3,10 @@
 
 Pick any parcel (current or retired).  The window finds its original
 parcel(s) and everything split, divided or merged from them, colours them by
-generation on the time-enabled Parcel History layer, and lists each step
-(record, date, what became what).  Click a step - or press Play - to see
-the map as it stood on that date.  History Handout writes a printable page
-with a map for every step.
+generation on the Parcel History layer, and lists each step (record, date,
+what became what).  The first step is the original parcel, before it was
+split.  Each later step shows the map after that split or merge.  History
+Handout writes a printable page with a map for every step.
 """
 
 import datetime
@@ -47,6 +47,7 @@ class HistoryDialog(QDialog):
         self.resize(560, 600)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.members, self.gen, self.steps, self.focus = set(), {}, [], None
+        self._retired_by = {}
         self.truncated = False
         self._hidden_nodes = []
 
@@ -83,8 +84,8 @@ class HistoryDialog(QDialog):
         self.play_btn = QPushButton("Play")
         self.play_btn.clicked.connect(self._toggle_play)
         today = QPushButton("Today")
-        today.setToolTip("Show the parcels as they are now")
-        today.clicked.connect(lambda: self._show_date(QDate.currentDate()))
+        today.setToolTip("Show the family after the last split or merge")
+        today.clicked.connect(self._show_now)
         play.addWidget(self.slider, 1)
         play.addWidget(self.play_btn)
         play.addWidget(today)
@@ -101,8 +102,9 @@ class HistoryDialog(QDialog):
             b.clicked.connect(slot)
             btns.addWidget(b)
         lay.addLayout(btns)
-        note = QLabel("Dates come from each record's recorded date. Records without one sort last "
-                      "and can't be shown on the map (Check Fabric lists them). For a free time slider "
+        note = QLabel("Play starts with the original parcel, then the map after each split and merge. "
+                      "Dates come from each record's recorded date. Records without one sort last "
+                      "(Check Fabric lists them) and still change the map. For a free time slider "
                       "use QGIS's View > Panels > Temporal Controller.")
         note.setWordWrap(True)
         note.setStyleSheet("color: palette(mid);")
@@ -160,6 +162,13 @@ class HistoryDialog(QDialog):
         self.members |= {gid}
         L.prime(self.fabric, self.members, refresh=True)
         self.gen = F.generations(edges, self.members)
+        self._retired_by = {}
+        for member in self.members:
+            rec = L.parcel_info(self.fabric, member).get("retired")
+            if rec is None or rec == "" or (hasattr(rec, "isNull") and rec.isNull()):
+                self._retired_by[member] = None
+            else:
+                self._retired_by[member] = str(rec)
         dates = {k: v.toString("yyyy-MM-dd") for k, v in H.record_dates(self.fabric).items()}
         names = H.record_names(self.fabric)
         steps = []
@@ -171,9 +180,10 @@ class HistoryDialog(QDialog):
         steps += F.events(edges, self.members, dates, names)
         self.steps = steps
 
-        # map: only this family, coloured by generation; hide the plain Parcels layer
+        # The time filter hides a parcel on the day it was split, and a blank date
+        # matches every day, so the replay draws who is in force at each step.
         self.hist.setSubsetString('"GlobalID" IN (%s)' % ", ".join(quote(m) for m in self.members))
-        H.style_history(self.hist, self.gen)
+        self.hist.temporalProperties().setIsActive(False)
         self._hide_parcels(True)
 
         i = L.parcel_info(self.fabric, gid)
@@ -192,8 +202,8 @@ class HistoryDialog(QDialog):
             self.list.addItem(it)
         self.list.blockSignals(False)
         self.slider.setRange(0, max(0, len(steps) - 1))
-        self._zoom()
         self.list.setCurrentRow(0)
+        self._zoom()
 
     def _start(self, gid):
         d = H._qdate(L.parcel_info(self.fabric, gid).get("start"))
@@ -221,19 +231,32 @@ class HistoryDialog(QDialog):
         self.slider.blockSignals(True)
         self.slider.setValue(row)
         self.slider.blockSignals(False)
-        s = self.steps[row]
-        if not s["date"]:
-            self.iface.messageBar().pushWarning("Parcel History", "That step's record has no recorded date, "
-                                                "so it can't be shown on the map.")
-            return
-        self._show_date(QDate.fromString(s["date"], "yyyy-MM-dd"))
-        ids = [f.id() for f in self.hist.getFeatures(QgsFeatureRequest().setFilterExpression(
-            '"GlobalID" IN (%s)' % ", ".join(quote(g) for g in s["children"])))]
-        self.hist.selectByIds(ids)
+        self._apply_step(row)
 
-    def _show_date(self, qdate):
-        H.show_date(self.iface, qdate)
-        self.setWindowTitle("Parcel History - %s" % qdate.toString("yyyy-MM-dd"))
+    def _apply_step(self, row):
+        """Draw the parcels in force after this step. The first step is the whole original."""
+        s = self.steps[row]
+        alive = F.parcels_in_force(self.steps, row, self._retired_by)
+        gen = dict(self.gen)
+        for gid in alive:
+            gen.setdefault(gid, 0)
+        self.hist.temporalProperties().setIsActive(False)
+        H.style_history(self.hist, gen, alive)
+        ids = []
+        if alive:
+            req = QgsFeatureRequest().setFilterExpression(
+                '"GlobalID" IN (%s)' % ", ".join(quote(g) for g in alive))
+            ids = [f.id() for f in self.hist.getFeatures(req)]
+        self.hist.selectByIds(ids)
+        if s["date"]:
+            self.setWindowTitle("Parcel History - %s" % s["date"])
+        else:
+            self.setWindowTitle("Parcel History")
+        self.canvas.refresh()
+
+    def _show_now(self):
+        if self.steps:
+            self.list.setCurrentRow(len(self.steps) - 1)
 
     def _toggle_play(self):
         if self.timer.isActive():
@@ -248,8 +271,6 @@ class HistoryDialog(QDialog):
 
     def _next(self):
         r = self.list.currentRow() + 1
-        while r < len(self.steps) and not self.steps[r]["date"]:
-            r += 1
         if r >= len(self.steps):
             self._stop()
             return
@@ -303,9 +324,11 @@ class HistoryDialog(QDialog):
 
     def _clear_family(self):
         self._stop()
+        self.hist.temporalProperties().setIsActive(True)
         self.hist.setSubsetString("")
         H.style_history(self.hist, None)
         self.members, self.steps, self.focus = set(), [], None
+        self._retired_by = {}
         self.list.clear()
         self.head.setText("Showing every parcel. Pick a parcel to see one family.")
 
@@ -322,6 +345,13 @@ class HistoryDialog(QDialog):
 
     def closeEvent(self, e):
         self._stop()
+        try:
+            self.hist.temporalProperties().setIsActive(True)
+            if self.members:
+                self.hist.setSubsetString('"GlobalID" IN (%s)' % ", ".join(quote(m) for m in self.members))
+                H.style_history(self.hist, self.gen)
+        except RuntimeError:
+            pass
         self._hide_parcels(False)
         super().closeEvent(e)
 
@@ -339,8 +369,11 @@ class HistoryDialog(QDialog):
         ms.setOutputSize(QSize(720, 480))
         if ext is not None:
             ms.setExtent(ext)
-        ms.setIsTemporal(True)
-        ms.setTemporalRange(H.day_range(qdate))
+        if qdate is not None:
+            ms.setIsTemporal(True)
+            ms.setTemporalRange(H.day_range(qdate))
+        else:
+            ms.setIsTemporal(False)
         job = QgsMapRendererSequentialJob(ms)
         job.start()
         job.waitForFinished()
@@ -360,11 +393,14 @@ class HistoryDialog(QDialog):
         self.hist.removeSelection()
         rows = []
         for n, s in enumerate(self.steps):
-            img = ""
-            if s["date"]:
-                fn = "step_%02d.png" % n
-                self._render(QDate.fromString(s["date"], "yyyy-MM-dd"), os.path.join(folder, fn))
-                img = '<img src="%s/%s" alt="map on %s">' % (html.escape(os.path.basename(folder)), fn, s["date"])
+            self._apply_step(n)
+            fn = "step_%02d.png" % n
+            qdate = QDate.fromString(s["date"], "yyyy-MM-dd") if s["date"] else None
+            if qdate is not None and not qdate.isValid():
+                qdate = None
+            self._render(qdate, os.path.join(folder, fn))
+            when = s["date"] or "no recorded date"
+            img = '<img src="%s/%s" alt="map on %s">' % (html.escape(os.path.basename(folder)), fn, when)
             rows.append(self._handout_row(s, img))
         i = L.parcel_info(self.fabric, self.focus)
         warn = ('<p style="color:#a00;font-weight:bold;border:1px solid #a00;padding:6px 10px">'

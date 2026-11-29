@@ -391,18 +391,25 @@ class SplitWindow(_EditWindow):
         super().__init__(iface, manager, parent)
         self.cut = None
         self._hist = []
+        self._candidates = []
+        # Retired lines stay filtered off the layer. This band draws only the old sides of the
+        # selected parcel, and only while Use historic lines is the map tool.
+        self.hist_band = QgsRubberBand(self.canvas, Qgis.GeometryType.Line)
+        self.hist_band.setColor(QColor(0, 90, 220))
+        self.hist_band.setWidth(3)
+        self.hist_band.setLineStyle(Qt.PenStyle.DashLine)
         self.tool = DrawLineTool(self.canvas, lambda: self.manager.active, self._target_geometry)
         self.tool.finished.connect(self._drawn)
         self.hist_tool = PickHistoricLineTool(
-            self.canvas, lambda: self.manager.active, self._target_geometry)
+            self.canvas, lambda: self.manager.active, self._target_geometry, self._historic_active)
         self.hist_tool.picked.connect(self._historic_picked)
         row = QHBoxLayout()
         draw = QPushButton("Draw Cut Line")
         draw.clicked.connect(lambda: self.canvas.setMapTool(self.tool))
         historic = QPushButton("Use historic lines")
-        historic.setToolTip("Click each old side of a merged parcel. They are joined into the one cut. "
+        historic.setToolTip("Draws the old sides of the selected parcel in blue. Click each side to use it. "
                             "Click a side again to drop it. Right-click to stop picking.")
-        historic.clicked.connect(lambda: self.canvas.setMapTool(self.hist_tool))
+        historic.clicked.connect(self._start_historic)
         self.cut_lbl = QLabel("No cut line yet.")
         self.cut_lbl.setWordWrap(True)
         row.addWidget(draw)
@@ -419,9 +426,10 @@ class SplitWindow(_EditWindow):
                      "on the other.\n\n"
                      "Where the line crosses a boundary line, that line is split in two (the old one is "
                      "retired). Points along it become corners.\n\n"
-                     "A parcel that was merged still has its old sides (they are retired, so the map "
-                     "hides them). Use historic lines and click those sides. They are joined into the "
-                     "one cut, and a side that already lies on the outside line is not drawn again.\n\n"
+                     "A parcel that was merged still has its old sides. The map hides retired lines, so "
+                     "Use historic lines draws those sides in blue for the selected parcel. Click them. "
+                     "They are joined into the one cut, and a side that already lies on the outside line "
+                     "is not drawn again.\n\n"
                      "To split by a deed's calls instead, enter or paste them in Traverse, select the "
                      "parent parcel, and press Split Selected Parcel there.")
         tip.setWordWrap(True)
@@ -434,8 +442,58 @@ class SplitWindow(_EditWindow):
         sel = self.selected()
         return sel[0].geometry() if len(sel) == 1 else None
 
+    def on_selection(self):
+        if self.canvas.mapTool() is self.hist_tool:
+            self._hist = []
+            self.cut = None
+            self.band.reset(Qgis.GeometryType.Line)
+            self._load_historic_candidates()
+
+    def _start_historic(self):
+        if self.canvas.mapTool() is self.hist_tool:
+            self._load_historic_candidates()
+        else:
+            self.canvas.setMapTool(self.hist_tool)
+
+    def _historic_active(self, on):
+        if on:
+            self._load_historic_candidates()
+        else:
+            self.hist_band.reset(Qgis.GeometryType.Line)
+
+    def _load_historic_candidates(self):
+        fab = self.manager.active
+        geom = self._target_geometry()
+        self._candidates = []
+        self.hist_band.reset(Qgis.GeometryType.Line)
+        if fab is None or geom is None or geom.isEmpty():
+            if not self._hist:
+                self.cut_lbl.setText("Select one parcel first.")
+            return
+        for feat in E.historic_lines_in(fab, geom):
+            g = feat.geometry()
+            if g is not None and not g.isEmpty():
+                self._candidates.append((feat["GlobalID"], QgsGeometry(g)))
+        self._paint_historic_candidates()
+
+    def _paint_historic_candidates(self):
+        fab = self.manager.active
+        picked = {g for g, _geom in self._hist}
+        geoms = [geom for gid, geom in self._candidates if gid not in picked]
+        self.hist_band.reset(Qgis.GeometryType.Line)
+        if fab is not None and geoms:
+            self.hist_band.setToGeometry(QgsGeometry.collectGeometry(geoms), fab.points.crs())
+        if self._hist:
+            return
+        n = len(self._candidates)
+        if n:
+            self.cut_lbl.setText("%d old line(s) in this parcel. Click the sides to use." % n)
+        else:
+            self.cut_lbl.setText("No old lines in this parcel.")
+
     def _drawn(self, pts):
         self._hist = []
+        self._candidates = []
         self.cut = QgsGeometry.fromPolylineXY(pts)
         self.show_line([self.cut])
         length = self.cut.length()
@@ -450,6 +508,7 @@ class SplitWindow(_EditWindow):
             self._hist.append((gid, QgsGeometry(feat.geometry())))
         self.cut = None
         self._show_historic()
+        self._paint_historic_candidates()
 
     def _show_historic(self):
         if not self._hist:
@@ -484,12 +543,16 @@ class SplitWindow(_EditWindow):
     def after_apply(self, res=None):
         self.cut = None
         self._hist = []
+        self._candidates = []
+        self.hist_band.reset(Qgis.GeometryType.Line)
         self.cut_lbl.setText("No cut line yet.")
 
     def release_tools(self):
         if self.canvas.mapTool() in (self.tool, self.hist_tool):
             self.canvas.unsetMapTool(self.canvas.mapTool())
         self.tool.cleanup()
+        self.hist_band.reset(Qgis.GeometryType.Line)
+        self.canvas.scene().removeItem(self.hist_band)
 
 
 # --------------------------------------------------------------------------

@@ -199,11 +199,22 @@ class PickHistoricLineTool(QgsMapTool):
 
     picked = pyqtSignal(object)
 
-    def __init__(self, canvas, fabric_getter, parcel_getter):
+    def __init__(self, canvas, fabric_getter, parcel_getter, on_active=None):
         super().__init__(canvas)
         self._fabric = fabric_getter
         self._parcel = parcel_getter
+        self._on_active = on_active
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def activate(self):
+        super().activate()
+        if self._on_active is not None:
+            self._on_active(True)
+
+    def deactivate(self):
+        if self._on_active is not None:
+            self._on_active(False)
+        super().deactivate()
 
     def canvasReleaseEvent(self, e):
         from qgis.core import QgsCoordinateTransform, QgsProject

@@ -87,3 +87,34 @@ def events(edges, members, record_dates, record_names=None):
         if c not in e["children"]:
             e["children"].append(c)
     return sorted(by.values(), key=lambda e: (e["date"] == "", e["date"], e["record_name"]))
+
+
+def _text(value):
+    if value is None or value == "":
+        return None
+    if hasattr(value, "isNull") and value.isNull():
+        return None
+    return str(value)
+
+
+def parcels_in_force(steps, index, retired_by):
+    """Parcels drawn after ``steps[index]``.
+
+    The first step is the original parcels, before any split or merge.
+    A later step drops a parent only when ``retired_by`` says that step's
+    record retired it. A parent that stays (stacked unit, or a remainder
+    that kept its number) stays up, and the new parcels are added.
+    """
+    alive = set()
+    for step in steps[:index + 1]:
+        if step.get("operation") == "Original":
+            alive = {c for c in step.get("children") or () if c}
+            continue
+        rec = _text(step.get("record"))
+        for parent in step.get("parents") or ():
+            if rec and _text(retired_by.get(parent)) == rec:
+                alive.discard(parent)
+        for child in step.get("children") or ():
+            if child:
+                alive.add(child)
+    return alive

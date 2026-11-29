@@ -143,11 +143,14 @@ def history_layer(fabric, project=None):
     return lyr
 
 
-def style_history(lyr, generation=None):
+def style_history(lyr, generation=None, only=None):
     """Retired parcels dashed grey, current blue; or colour by generation.
 
     ``generation`` maps GlobalID -> generation number for a family view.
+    ``only`` draws just those parcels (the ones in force at one replay step).
     """
+    if only is not None:
+        generation = {g: n for g, n in (generation or {}).items() if g in only}
     root = QgsRuleBasedRenderer.Rule(None)
     if generation:
         by_gen = {}
@@ -161,7 +164,7 @@ def style_history(lyr, generation=None):
             label = "Original" if g == 0 else "Generation %d" % g
             expr = '"GlobalID" IN (%s)' % ", ".join(quote(x) for x in by_gen[g])
             root.appendChild(QgsRuleBasedRenderer.Rule(sym, 0, 0, expr, label))
-    else:
+    elif only is None:
         cur = QgsFillSymbol.createSimple({"color": "31,95,168,40", "outline_color": "#1f5fa8",
                                           "outline_width": "0.4"})
         old = QgsFillSymbol.createSimple({"color": "120,120,120,25", "outline_color": "#777777",

@@ -10,7 +10,7 @@ Field names follow the ArcGIS Pro parcel fabric, so a fabric can move between th
 two. The plugin is independent of Esri. It is pure Python: QGIS, the Qt that
 comes with QGIS, and the standard library.
 
-**Version 0.10.27.** QGIS 3.40 or newer, including QGIS 4. Test a new office
+**Version 0.10.28.** QGIS 3.40 or newer, including QGIS 4. Test a new office
 database on a copy before you use it for the live roll.
 
 ## Install
@@ -18,15 +18,15 @@ database on a copy before you use it for the live roll.
 From QGIS: **Plugins → Manage and Install Plugins**, search for **Parcel Fabric**,
 and install it. Or install a zip:
 
-1. Download `parcel_fabric-0.10.27.zip` from the
-   [GitHub release](https://github.com/pwizzle77-cmd/qgis_parcel_fabric/releases/tag/v0.10.27),
-   or run `python build_plugin.py` to make `dist/parcel_fabric-0.10.27.zip`.
+1. Download `parcel_fabric-0.10.28.zip` from the
+   [GitHub release](https://github.com/pwizzle77-cmd/qgis_parcel_fabric/releases/tag/v0.10.28),
+   or run `python build_plugin.py` to make `dist/parcel_fabric-0.10.28.zip`.
 2. **Plugins → Install from ZIP** and pick that file.
 3. Enable **Parcel Fabric**.
 
 The toolbar shows Records, Traverse, Build, Assign Parcel Numbers, and Check
-Fabric, then the active record, Split, Merge, and the next step. **More** holds
-the rest. The same commands are in the **Parcel Fabric** menu.
+Fabric, then the active record, Split, Merge, Post, Remove draft, and the next
+step. **More** holds the rest. The same commands are in the **Parcel Fabric** menu.
 
 | Shortcut | Tool |
 | --- | --- |
@@ -97,6 +97,13 @@ The Records dock is the list of plats, deeds, and surveys.
   indexing the document. **Not mapped yet** lists records that have no parcels.
 - **Set Active** chooses the record that the next edit belongs to. The toolbar
   shows its name, book, and page.
+- **Hold until posted** is checked on a new record, and **Recorded on** is
+  today. Uncheck Hold only when that record should go straight onto the live
+  map. What you draw is saved on the Unposted layers. The parcels it will
+  replace stay on the live map until **Post** (also on the toolbar). **Remove
+  draft** deletes selected unposted parcels. **Discard unposted** deletes that
+  drawing and leaves the live map as it is. Find a record matches the name,
+  book, page, parcel id, and parcel number. 12/34 finds book 12 page 34.
 - **Attach** copies a scan into the document folder and names it from the record.
   **Document** opens that scan. **Edit** corrects the record. If the book or page
   changes, the file can be renamed to match.

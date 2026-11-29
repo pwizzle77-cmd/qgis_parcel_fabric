@@ -63,6 +63,9 @@ _COMMON_TAIL = [
     ("CreatedByUser", STR, 100, "Created by user"),
     ("RetiredByUser", STR, 100, "Retired by user"),
     ("EditUser", STR, 100, "Last edited by user"),
+    ("QPF_Draft", INT, 0, "Unposted draft"),
+    ("QPF_HeldBy", STR, GUID_LEN, "Held for record"),
+    ("QPF_HeldHash", STR, 64, "Shape when held"),
 ]
 
 RECORD_FIELDS = [
@@ -80,6 +83,7 @@ RECORD_FIELDS = [
     ("QPF_ScaleFactor", DBL, 0, "Ground to grid scale"),
     ("QPF_Rotation", DBL, 0, "Ground to grid rotation (deg)"),
     ("QPF_Notes", STR, 1024, "Notes"),
+    ("QPF_Posted", INT, 0, "Posted"),
     ("CreatedByUser", STR, 100, "Created by user"),
     ("EditUser", STR, 100, "Last edited by user"),
 ]

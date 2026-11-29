@@ -58,6 +58,10 @@ class ParcelFabricPlugin:
                   "Cut one parcel. Draw the line, or click the old sides of a parcel that was merged")
         self._add("merge", "Merge", lambda: self._window("merge"),
                   "Combine the selected parcels into one, and keep each parcel's documents")
+        self._add("post", "Post", self.post_changes,
+                  "Post held records to the live map. Several records can be checked off")
+        self._add("remove_draft", "Remove draft", self.remove_drafts,
+                  "Delete selected unposted parcels. The live map stays as it is")
         self._next_lbl = QLabel("")
         self._next_lbl.setStyleSheet("color: palette(mid); padding: 0 6px;")
         self.toolbar.addWidget(self._next_lbl)
@@ -134,6 +138,18 @@ class ParcelFabricPlugin:
         a = self._action(icon_name, text, slot, tip)
         self._more_menu.addAction(a)
         return a
+
+    def post_changes(self):
+        from .ui.records_dock import post_held
+        if post_held(self.iface, self.manager) and self.records_dock is not None:
+            self.records_dock._fill()
+        self._show_record()
+
+    def remove_drafts(self):
+        from .ui.records_dock import remove_unposted_parcels
+        if remove_unposted_parcels(self.iface, self.manager) and self.records_dock is not None:
+            self.records_dock._fill()
+        self._show_record()
 
     def _show_record(self, *_):
         from .ui.records_dock import next_step_text
@@ -370,7 +386,9 @@ class ParcelFabricPlugin:
         try:
             dlg.show()
             dlg.set_progress(0, "Starting Check Fabric…")
-            issues = run_checks(fab, progress=dlg.set_progress)
+            from .core import drafts
+            with drafts.editing_view(fab, fab.active_record_id()):
+                issues = run_checks(fab, progress=dlg.set_progress)
         except Exception as e:
             dlg._running = False
             dlg.close()

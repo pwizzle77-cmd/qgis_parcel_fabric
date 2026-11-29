@@ -136,6 +136,16 @@ def _ring_from(lines, chain):
 def build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle = None,
                   new_record=None, number=True, adopt=None, within=None, session=None,
                   groups=None, outline=None):
+    """Build parcels of one type."""
+    from . import drafts
+    with drafts.editing_view(fabric, new_record or record_gid):
+        return _build_parcels(fabric, ptype, record_gid, extent, new_record, number, adopt,
+                              within, session, groups, outline)
+
+
+def _build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle = None,
+                   new_record=None, number=True, adopt=None, within=None, session=None,
+                   groups=None, outline=None):
     """Build parcels of one type.
 
     ``new_record`` stamps new parcels (default: the build's record).
@@ -148,7 +158,9 @@ def build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle =
     ``outline`` (a polygon) adds the lines on it to the build, whoever created
     them: a parcel can be closed by its neighbours' lines.
     """
+    from . import drafts
     rep = BuildReport()
+    hold_record = new_record or record_gid
     adopt = {fid: list(p) if isinstance(p, (list, tuple)) else [p] for fid, p in (adopt or {}).items()}
     adopt_ids = set(adopt)
     groups = list(groups or [])
@@ -196,7 +208,7 @@ def build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle =
     if fabric.multipart:
         for f in parcel_lyr.getFeatures(QgsFeatureRequest().setFilterRect(bbox).setFilterExpression(current)):
             polys = [] if f.geometry().isNull() or f.id() in adopt_ids else parts_of(f.geometry())
-            if len(polys) > 1 and not f["RetiredByRecord"]:
+            if len(polys) > 1 and not f["RetiredByRecord"] and not drafts.held_by(f, hold_record):
                 multi[f.id()] = polys
                 boxes += [p.boundingBox().buffered(tol * 10) for p in polys]
 
@@ -207,7 +219,8 @@ def build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle =
             candidates[f.id()] = f
     lines = {}
     for f in candidates.values():
-        if f["RetiredByRecord"]:      # retired earlier in this edit; the filter still returns it
+        # Retired or held earlier in this edit; the filter still returns it.
+        if f["RetiredByRecord"] or drafts.held_by(f, hold_record):
             continue
         if within is not None and not within.intersects(QgsGeometry(f.geometry().constGet().segmentize())):
             continue
@@ -319,7 +332,10 @@ def build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle =
         if target is not None and kind in ("seed", "same"):
             old.setdefault(target.id(), [target, kind, []])[2].append(loop)
             continue
-        if kind == "overlap" and target.id() not in adopt_ids:
+        held = None
+        if target is not None and target.fields().indexOf("QPF_HeldBy") >= 0:
+            held = target["QPF_HeldBy"]
+        if kind == "overlap" and target.id() not in adopt_ids and not held:
             rep.issues.append(Issue(
                 "warning", "New parcel overlaps current parcel '%s' from another record. "
                 "Retire the parent once the split is done." % (target["Name"] or target.id()),

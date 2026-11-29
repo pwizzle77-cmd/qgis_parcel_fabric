@@ -2,14 +2,15 @@
 """Records panel: pick the fabric, create records, set the active record, build."""
 
 import os
+import re
 
-from qgis.core import QgsCoordinateTransform, QgsFeatureRequest, QgsProject
+from qgis.core import Qgis, QgsCoordinateTransform, QgsFeatureRequest, QgsProject
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QFont
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QToolButton,
-    QVBoxLayout, QWidget,
+    QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QFrame,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget,
+    QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..core.build import build_parcels
@@ -17,6 +18,323 @@ from .issues_dialog import IssuesDialog
 from .record_dialog import RecordDialog, open_document
 
 GID_ROLE = Qt.ItemDataRole.UserRole
+SEARCH_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
+def search_hit(text, columns, extra=""):
+    """True when every word is in the record columns or in ``extra`` (parcel numbers)."""
+    raw = (text or "").lower().strip()
+    if not raw:
+        return True
+    tokens = [part for part in re.split(r"[\s/,.-]+", raw) if part]
+    parts = [(col or "").lower() for col in columns]
+    if extra:
+        parts.append(str(extra).lower())
+    parts = [part for part in parts if part]
+    return all(any(token in part for part in parts) for token in tokens)
+
+
+def parcel_search_text(fabric):
+    """Lower-case parcel number and parcel id for each record that created or retired one.
+
+    shortcut: rebuilt with the record list, upgrade if that full read is slow on a county fabric
+    """
+    from ..core.parcel_numbers import unfiltered
+    lyr = fabric.parcels
+    if lyr is None or lyr.fields().indexOf("CreatedByRecord") < 0:
+        return {}
+    src = unfiltered(lyr)
+    fields = src.fields()
+    want = [name for name in ("ParcelNumber", "ParcelID", "CreatedByRecord", "RetiredByRecord")
+            if fields.indexOf(name) >= 0]
+    req = QgsFeatureRequest()
+    req.setFlags(Qgis.FeatureRequestFlag.NoGeometry)
+    req.setSubsetOfAttributes([fields.indexOf(name) for name in want])
+    has_num = "ParcelNumber" in want
+    has_id = "ParcelID" in want
+    out = {}
+    for feat in src.getFeatures(req):
+        bits = []
+        if has_num and feat["ParcelNumber"]:
+            bits.append(str(feat["ParcelNumber"]).lower())
+        if has_id and feat["ParcelID"]:
+            bits.append(str(feat["ParcelID"]).lower())
+        if not bits:
+            continue
+        text = " ".join(bits)
+        for name in ("CreatedByRecord", "RetiredByRecord"):
+            if name not in want:
+                continue
+            gid = feat[name]
+            if gid:
+                out.setdefault(str(gid), []).append(text)
+    return {gid: " ".join(parts) for gid, parts in out.items()}
+
+
+def _held(rec):
+    if rec is None:
+        return False
+    try:
+        posted = rec["QPF_Posted"]
+    except (KeyError, TypeError):
+        return False
+    from ..core.drafts import is_held_value
+    return is_held_value(posted)
+
+
+def edits_unposted(rec):
+    """New edits stay off the live map. Null counts. An explicit posted record does not."""
+    if rec is None:
+        return False
+    try:
+        posted = rec["QPF_Posted"]
+    except (KeyError, TypeError):
+        return False
+    from ..core.drafts import edits_are_unposted
+    return edits_are_unposted(posted)
+
+
+def _can_release(fab, rec):
+    """Post and Discard apply to an explicit hold, or to a record that already has drafts."""
+    if fab is None or rec is None:
+        return False
+    if _held(rec):
+        return True
+    if not edits_unposted(rec):
+        return False
+    from ..core import drafts
+    gid = rec["GlobalID"]
+    return bool(gid) and (drafts.has_draft(fab, gid) or drafts.has_hold(fab, gid))
+
+
+def _post_label(row):
+    name = row["name"] or row["gid"]
+    extra = []
+    if row["book"] or row["page"]:
+        extra.append("Book %s, Page %s" % (row["book"] or "-", row["page"] or "-"))
+    extra.append("entered by %s" % (row["user"] or "unknown"))
+    extra.append("%d draft parcel(s)" % row["drafts"])
+    return "%s (%s)" % (name, ", ".join(extra))
+
+
+class _PostDialog(QDialog):
+    """Pick which held records to put on the live map. Each record posts whole."""
+
+    def __init__(self, rows, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Post")
+        self.setMinimumWidth(560)
+        self.rows = rows
+        lay = QVBoxLayout(self)
+        note = QLabel("These records are held off the live map. A checked record is posted whole, "
+                      "and the parcels it replaces retire.")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        self.table = QTableWidget(len(rows), 4)
+        self.table.setHorizontalHeaderLabels(["Record", "Book / Page", "Entered by", "Draft parcels"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        for i, row in enumerate(rows):
+            name = QTableWidgetItem(row["name"] or row["gid"])
+            name.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            name.setCheckState(Qt.CheckState.Checked)
+            book = " ".join(part for part in (
+                ("Book %s" % row["book"]) if row["book"] else "",
+                ("Page %s" % row["page"]) if row["page"] else "") if part)
+            self.table.setItem(i, 0, name)
+            self.table.setItem(i, 1, QTableWidgetItem(book))
+            self.table.setItem(i, 2, QTableWidgetItem(row["user"] or ""))
+            count = QTableWidgetItem()
+            count.setData(Qt.ItemDataRole.DisplayRole, int(row["drafts"]))
+            self.table.setItem(i, 3, count)
+        self.table.resizeColumnsToContents()
+        lay.addWidget(self.table)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Post checked")
+        buttons.accepted.connect(self._ok)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+
+    def chosen(self):
+        out = []
+        for i, row in enumerate(self.rows):
+            item = self.table.item(i, 0)
+            if item is not None and item.checkState() == Qt.CheckState.Checked:
+                out.append(row)
+        return out
+
+    def _ok(self):
+        if not self.chosen():
+            QMessageBox.information(self, "Post", "Check a record to post.")
+            return
+        self.accept()
+
+
+def post_held(iface, manager):
+    """Post held records from the toolbar. One record asks first. Several open the list."""
+    parent = iface.mainWindow()
+    fab = manager.active if manager is not None else None
+    if fab is None:
+        QMessageBox.information(parent, "Post", "There's no parcel fabric in this project yet.")
+        return False
+    from ..core import drafts
+    rows = drafts.held_record_rows(fab)
+    if not rows:
+        QMessageBox.information(
+            parent, "Post",
+            "Nothing is waiting to post. New records stay unposted until you post them. "
+            "Uncheck Hold only when a record should go straight onto the live map.")
+        return False
+    if len(rows) == 1:
+        if QMessageBox.question(
+                parent, "Post",
+                "Post %s to the live map? The parcels it replaces retire." % _post_label(rows[0])
+                ) != QMessageBox.StandardButton.Yes:
+            return False
+        chosen = rows
+    else:
+        dlg = _PostDialog(rows, parent)
+        if not dlg.exec():
+            return False
+        chosen = dlg.chosen()
+    posted, total = [], 0
+    for row in chosen:
+        name = row["name"] or row["gid"]
+        try:
+            total += drafts.post(fab, row["gid"])
+        except Exception as exc:
+            done = ("Posted %s. " % ", ".join(posted)) if posted else ""
+            QMessageBox.critical(parent, "Post", "%sStopped on %s: %s" % (done, name, exc))
+            break
+        posted.append(name)
+    iface.mapCanvas().refresh()
+    if not posted:
+        return False
+    iface.messageBar().pushSuccess(
+        "Parcel Fabric", "Posted %s (%d draft feature(s))." % (", ".join(posted), total))
+    return True
+
+
+class _RemoveDraftDialog(QDialog):
+    """Pick unposted parcels to delete. Nothing is checked until the user checks it."""
+
+    def __init__(self, rows, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Remove unposted parcels")
+        self.setMinimumWidth(560)
+        self.rows = rows
+        lay = QVBoxLayout(self)
+        note = QLabel("Check the unposted parcels to remove. The live map stays as it is. "
+                      "Removing the last parcel of a record also releases what that record was going to retire.")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        self.table = QTableWidget(len(rows), 3)
+        self.table.setHorizontalHeaderLabels(["Parcel", "Record", "Entered by"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        for i, row in enumerate(rows):
+            name = QTableWidgetItem(row["number"] or row["gid"])
+            name.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            name.setCheckState(Qt.CheckState.Unchecked)
+            self.table.setItem(i, 0, name)
+            self.table.setItem(i, 1, QTableWidgetItem(row["record"] or ""))
+            self.table.setItem(i, 2, QTableWidgetItem(row["user"] or ""))
+        self.table.resizeColumnsToContents()
+        lay.addWidget(self.table)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Remove checked")
+        buttons.accepted.connect(self._ok)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+
+    def chosen(self):
+        out = []
+        for i, row in enumerate(self.rows):
+            item = self.table.item(i, 0)
+            if item is not None and item.checkState() == Qt.CheckState.Checked:
+                out.append(row)
+        return out
+
+    def _ok(self):
+        if not self.chosen():
+            QMessageBox.information(self, "Remove unposted parcels", "Check a parcel to remove.")
+            return
+        self.accept()
+
+
+def _selected_draft_rows(fab):
+    from ..core import drafts
+    from ..core import schema as S
+    found = {}
+    any_selected = False
+    for lyr in drafts.source_layers(fab, (S.ROLE_PARCELS,)):
+        if lyr.fields().indexOf(drafts.DRAFT) < 0:
+            continue
+        for feat in lyr.getSelectedFeatures():
+            any_selected = True
+            gid = str(feat["GlobalID"] or "")
+            if not gid or gid in found or not drafts._is_draft(feat):
+                continue
+            if feat.fields().indexOf("RetiredByRecord") >= 0 and feat["RetiredByRecord"]:
+                continue
+            rec_id = str(feat["CreatedByRecord"] or "")
+            rec = fab.record_by_id(rec_id) if rec_id else None
+            user = ""
+            if feat.fields().indexOf("CreatedByUser") >= 0 and feat["CreatedByUser"]:
+                user = str(feat["CreatedByUser"])
+            found[gid] = {
+                "gid": gid,
+                "number": str(feat["ParcelNumber"] or feat["Name"] or gid),
+                "record": (rec["Name"] if rec is not None else "") or rec_id,
+                "record_gid": rec_id,
+                "user": user,
+            }
+    return list(found.values()), any_selected
+
+
+def remove_unposted_parcels(iface, manager):
+    """Delete selected unposted parcels, or ask which ones when none are selected."""
+    parent = iface.mainWindow()
+    fab = manager.active if manager is not None else None
+    if fab is None:
+        QMessageBox.information(parent, "Remove unposted parcels",
+                                "There's no parcel fabric in this project yet.")
+        return False
+    from ..core import drafts
+    chosen, any_selected = _selected_draft_rows(fab)
+    if chosen:
+        names = ", ".join(row["number"] for row in chosen[:8])
+        if len(chosen) > 8:
+            names += ", ..."
+        if QMessageBox.question(
+                parent, "Remove unposted parcels",
+                "Remove %d unposted parcel(s)?\n%s\n\nThe live map stays as it is. This cannot be undone."
+                % (len(chosen), names)) != QMessageBox.StandardButton.Yes:
+            return False
+    else:
+        rows = drafts.draft_parcel_rows(fab)
+        if not rows:
+            QMessageBox.information(parent, "Remove unposted parcels", "No unposted parcels to remove.")
+            return False
+        if any_selected:
+            QMessageBox.information(
+                parent, "Remove unposted parcels",
+                "The selected parcels are on the live map. Choose an unposted parcel instead.")
+        dlg = _RemoveDraftDialog(rows, parent)
+        if not dlg.exec():
+            return False
+        chosen = dlg.chosen()
+    try:
+        n = drafts.delete_draft_parcels(fab, [row["gid"] for row in chosen])
+    except Exception as exc:
+        QMessageBox.critical(parent, "Remove unposted parcels", str(exc))
+        return False
+    iface.mapCanvas().refresh()
+    iface.messageBar().pushSuccess(
+        "Parcel Fabric", "Removed %d unposted parcel(s). The live map was not changed." % n)
+    return True
 
 
 def next_step_text(rec, short=False):
@@ -30,6 +348,20 @@ def next_step_text(rec, short=False):
     if rec is None:
         return "Next: file a record" if short else (
             "Next: file a record, then Traverse or Split, then Assign Parcel Numbers, then Check Fabric.")
+    if _held(rec):
+        if count <= 0:
+            return "Held. Next: Traverse or Split" if short else (
+                "Held off the live map. Next: Traverse or Split, then Assign Parcel Numbers. "
+                "Post when the plat is ready.")
+        return "Held. Post when ready." if short else (
+            "Held off the live map. Post puts it on the live fabric and retires what it replaces.")
+    if edits_unposted(rec):
+        if count <= 0:
+            return "Next: Traverse or Split" if short else (
+                "New edits go on Unposted Parcels until you post this record. "
+                "Next: Traverse or Split, then Assign Parcel Numbers.")
+        return "Unposted until you post." if short else (
+            "New edits go on Unposted Parcels until you post this record.")
     if count <= 0:
         return "Next: Traverse or Split" if short else (
             "Not mapped. Next: Traverse or Split, then Assign Parcel Numbers, then Check Fabric.")
@@ -84,7 +416,9 @@ class RecordsDock(QDockWidget):
 
         find = QHBoxLayout()
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Find a record...")
+        self.search.setPlaceholderText("Name, book, page, or parcel number")
+        self.search.setToolTip("Matches the record name, book, page, parcel id, and the parcel number "
+                               "of a parcel that record created or retired. 12/34 finds book 12 page 34.")
         self.search.textChanged.connect(self._filter)
         self.unmapped = QCheckBox("Not mapped yet")
         self.unmapped.setToolTip("Filed records that do not have parcels yet")
@@ -146,6 +480,21 @@ class RecordsDock(QDockWidget):
         self.current_only.toggled.connect(self._current_only)
         lay.addWidget(self.current_only)
 
+        hold = QHBoxLayout()
+        self.post_btn = QPushButton("Post")
+        self.post_btn.setToolTip("Put this held record on the live map and retire what it replaces")
+        self.post_btn.clicked.connect(self._post_record)
+        self.discard_btn = QPushButton("Discard unposted")
+        self.discard_btn.setToolTip("Delete this record's draft parcels, lines and points. The live map stays as it is")
+        self.discard_btn.clicked.connect(self._discard_record)
+        hold.addWidget(self.post_btn)
+        hold.addWidget(self.discard_btn)
+        lay.addLayout(hold)
+        self.show_all_unposted = QCheckBox("Show every unposted record")
+        self.show_all_unposted.setToolTip("The Unposted layers normally show only the active record's drafts")
+        self.show_all_unposted.toggled.connect(self._show_all_unposted)
+        lay.addWidget(self.show_all_unposted)
+
         self.setWidget(_in_scroll(w))
         manager.fabricsChanged.connect(self._load_fabrics)
         manager.activeFabricChanged.connect(self._reload)
@@ -184,6 +533,8 @@ class RecordsDock(QDockWidget):
             self.table.setRowCount(0)
             self.active_lbl.setText("No parcel fabric in this project. Use New Fabric or Add Fabric.")
             self.next_lbl.setText("")
+            self.post_btn.setEnabled(False)
+            self.discard_btn.setEnabled(False)
             return
         self.type_combo.addItems(fab.parcel_types)
         self._watched = fab.records
@@ -197,14 +548,19 @@ class RecordsDock(QDockWidget):
         self.table.setSortingEnabled(False)
         self.table.setRowCount(0)
         active = self.manager.active_record_id
+        numbers = parcel_search_text(fab)
         waiting = 0
         for f in fab.records.getFeatures(QgsFeatureRequest()):
             if int(f["ParcelCount"] or 0) == 0:
                 waiting += 1
             r = self.table.rowCount()
             self.table.insertRow(r)
-            name = QTableWidgetItem(str(f["Name"] or ""))
+            label = str(f["Name"] or "")
+            if _held(f):
+                label += " (held)"
+            name = QTableWidgetItem(label)
             name.setData(GID_ROLE, f["GlobalID"])
+            name.setData(SEARCH_ROLE, numbers.get(str(f["GlobalID"] or ""), ""))
             if f["GlobalID"] == active:
                 fnt = name.font()
                 fnt.setBold(True)
@@ -226,11 +582,12 @@ class RecordsDock(QDockWidget):
         self._update_active()
 
     def _filter(self, text):
-        t = text.lower().strip()
         only_waiting = self.unmapped.isChecked()
         for r in range(self.table.rowCount()):
-            hit = not t or any(t in (self.table.item(r, c).text().lower())
-                               for c in range(self.table.columnCount()) if self.table.item(r, c))
+            cols = [self.table.item(r, c).text()
+                    for c in range(self.table.columnCount()) if self.table.item(r, c)]
+            extra = self.table.item(r, 0).data(SEARCH_ROLE) if self.table.item(r, 0) else ""
+            hit = search_hit(text, cols, extra or "")
             if only_waiting and self._parcel_count(r) != 0:
                 hit = False
             self.table.setRowHidden(r, not hit)
@@ -251,10 +608,21 @@ class RecordsDock(QDockWidget):
         rec = self.manager.active_record()
         if rec is None:
             self.active_lbl.setText("Active record: none. Set one when you are ready to map.")
+        elif _held(rec):
+            self.active_lbl.setText("Active record: %s. Held off the live map until you post it." % (
+                rec["Name"] or rec["GlobalID"]))
+        elif edits_unposted(rec):
+            self.active_lbl.setText(
+                "Active record: %s. New edits go on Unposted Parcels until you post this record." % (
+                    rec["Name"] or rec["GlobalID"]))
         else:
-            self.active_lbl.setText("Active record: %s. New lines and parcels belong to it." % (
+            self.active_lbl.setText("Active record: %s. New parcels go on the live map." % (
                 rec["Name"] or rec["GlobalID"]))
         self.next_lbl.setText(next_step_text(rec))
+        ready = _can_release(fab, rec)
+        self.post_btn.setEnabled(ready)
+        self.discard_btn.setEnabled(ready)
+        self._sync_show_all()
 
     def _selected_gid(self):
         rows = self.table.selectionModel().selectedRows()
@@ -338,6 +706,29 @@ class RecordsDock(QDockWidget):
         if not dlg.exec():
             return
         v = dlg.values()
+        from ..core import drafts
+        prev = rec["QPF_Posted"] if rec.fields().indexOf("QPF_Posted") >= 0 else 1
+        want_hold = v.get("posted") == 0
+        if want_hold and not drafts.edits_are_unposted(prev) and drafts.has_live(fab, gid):
+            QMessageBox.warning(self, "Edit Record",
+                                "This record already has parcels on the live map. "
+                                "File a new record and hold that one.")
+            return
+        post_now = ((not want_hold) and drafts.edits_are_unposted(prev)
+                    and (drafts.has_draft(fab, gid) or drafts.has_hold(fab, gid)))
+        v = dict(v)
+        if post_now:
+            if QMessageBox.question(
+                    self, "Post",
+                    "Post \"%s\" to the live map? Draft parcels become current, and the parcels it replaces retire."
+                    % (rec["Name"] or gid)) != QMessageBox.StandardButton.Yes:
+                return
+            v.pop("posted", None)
+        elif want_hold and drafts.edits_are_unposted(prev) and not drafts.is_held_value(prev):
+            # Still null. Saving the record must not label every old deed held.
+            if rec.fields().indexOf("QPF_Posted") >= 0:
+                from qgis.core import NULL
+                v["posted"] = NULL
         try:
             if dlg.doc_src:
                 v["doc_url"], v["doc_hash"] = dlg.store_document(gid)
@@ -346,6 +737,8 @@ class RecordsDock(QDockWidget):
                 if moved:
                     v["doc_url"], v["doc_hash"] = moved
             fab.update_record(gid, **v)
+            if post_now:
+                drafts.post(fab, gid)
         except Exception as e:
             QMessageBox.critical(self, "Edit Record", str(e))
             return
@@ -353,6 +746,79 @@ class RecordsDock(QDockWidget):
         _dates(fab, [gid])          # a changed recorded date moves the history
         self._fill()
         self._update_active()
+        self.iface.mapCanvas().refresh()
+
+    def _sync_show_all(self):
+        from qgis.core import QgsExpressionContextUtils
+        on = QgsExpressionContextUtils.projectScope(QgsProject.instance()).variable("qpf_show_all_unposted") == "1"
+        self.show_all_unposted.blockSignals(True)
+        self.show_all_unposted.setChecked(on)
+        self.show_all_unposted.blockSignals(False)
+
+    def _show_all_unposted(self, on):
+        from qgis.core import QgsExpressionContextUtils
+        from ..core import drafts
+        QgsExpressionContextUtils.setProjectVariable(
+            QgsProject.instance(), "qpf_show_all_unposted", "1" if on else "0")
+        fab = self.manager.active
+        if fab is not None:
+            drafts.remember(fab)
+            drafts.refresh_unposted(fab)
+        self.iface.mapCanvas().refresh()
+
+    def _held_active(self):
+        fab = self.manager.active
+        gid = self.manager.active_record_id
+        rec = self.manager.active_record()
+        if fab is None or not gid or rec is None:
+            QMessageBox.information(self, "Unposted record", "Set a record active first.")
+            return None
+        if not _can_release(fab, rec):
+            QMessageBox.information(self, "Unposted record", "Nothing is unposted for this record.")
+            return None
+        return fab, gid, rec
+
+    def _post_record(self):
+        found = self._held_active()
+        if found is None:
+            return
+        fab, gid, rec = found
+        name = rec["Name"] or gid
+        if QMessageBox.question(
+                self, "Post",
+                "Post \"%s\" to the live map? Draft parcels become current, and the parcels it replaces retire."
+                % name) != QMessageBox.StandardButton.Yes:
+            return
+        from ..core import drafts
+        try:
+            n = drafts.post(fab, gid)
+        except Exception as exc:
+            QMessageBox.critical(self, "Post", str(exc))
+            return
+        self.iface.mapCanvas().refresh()
+        self._fill()
+        self.iface.messageBar().pushSuccess("Parcel Fabric", "Posted %s (%d draft feature(s))." % (name, n))
+
+    def _discard_record(self):
+        found = self._held_active()
+        if found is None:
+            return
+        fab, gid, rec = found
+        name = rec["Name"] or gid
+        if QMessageBox.question(
+                self, "Discard unposted",
+                "Discard the unposted drawing for \"%s\"? Draft parcels, lines and points are deleted. "
+                "The live map stays as it is. This cannot be undone." % name) != QMessageBox.StandardButton.Yes:
+            return
+        from ..core import drafts
+        try:
+            drafts.discard(fab, gid)
+        except Exception as exc:
+            QMessageBox.critical(self, "Discard unposted", str(exc))
+            return
+        self.iface.mapCanvas().refresh()
+        self._fill()
+        self.iface.messageBar().pushSuccess("Parcel Fabric", "Discarded the unposted drawing for %s." % name)
 
     def _open_doc(self):
         fab = self.manager.active

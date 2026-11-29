@@ -88,24 +88,33 @@ class NumbersDialog(QDialog):
         for w in (self.rb_new, self.rb_split, self.rb_type):
             w.toggled.connect(self._sync)
         self.parent_num.textChanged.connect(self._sync)
-        self.fabric.parcels.selectionChanged.connect(self._sync)
+        from ..core import drafts
+        from ..core import schema as S
+        self._watched = drafts.source_layers(self.fabric, (S.ROLE_PARCELS,))
+        for lyr in self._watched:
+            lyr.selectionChanged.connect(self._sync)
         self._planned = []
         self._sync()
 
     def done(self, r):
-        try:
-            self.fabric.parcels.selectionChanged.disconnect(self._sync)
-        except (TypeError, RuntimeError):
-            pass
+        for lyr in getattr(self, "_watched", ()):
+            try:
+                lyr.selectionChanged.disconnect(self._sync)
+            except (TypeError, RuntimeError):
+                pass
         super().done(r)
 
     # ------------------------------------------------------------------
     def _selected(self):
-        return list(self.fabric.parcels.getSelectedFeatures())
+        seen = {}
+        for lyr in getattr(self, "_watched", (self.fabric.parcels,)):
+            for feat in lyr.getSelectedFeatures():
+                seen[feat.id()] = feat
+        return list(seen.values())
 
     def _sync(self, *_):
         sel = self._selected()
-        self.sel_lbl.setText("<b>%d parcel(s) selected</b> in the Parcels layer. Select the parcels "
+        self.sel_lbl.setText("<b>%d parcel(s) selected</b> on Parcels or Unposted Parcels. Select the parcels "
                              "to number with the Select tool, then Preview." % len(sel))
         split = self.rb_split.isChecked()
         typed = self.rb_type.isChecked()
@@ -116,6 +125,16 @@ class NumbersDialog(QDialog):
                     | QAbstractItemView.EditTrigger.AnyKeyPressed) if typed else \
             QAbstractItemView.EditTrigger.NoEditTriggers
         self.table.setEditTriggers(triggers)
+        from ..core import drafts
+        drafts.remember(self.fabric)
+        rec = self.manager.active_record()
+        try:
+            posted = rec["QPF_Posted"] if rec is not None else 1
+        except (KeyError, TypeError):
+            posted = 1
+        unposted = rec is not None and drafts.edits_are_unposted(posted)
+        self.retire.setText("Hold the parent until this record is posted" if unposted
+                            else "Retire the parent with the active record")
         self.parent_lbl.setText("")
         if split and self.parent_num.text().strip():
             p = N.parse_number(self.parent_num.text())
@@ -254,11 +273,13 @@ class NumbersDialog(QDialog):
                                     "%s is already used by another parcel." % fields["ParcelNumber"])
                 return
             used.add(fields["ParcelNumber"])
+        from ..core import drafts
         try:
-            with EditSession([lyr], "Assign parcel numbers") as ed:
-                for fid, fields in rows:
-                    for k, v in fields.items():
-                        ed.change(lyr, fid, k, v)
+            with drafts.editing_view(self.fabric, self.manager.active_record_id):
+                with EditSession([lyr], "Assign parcel numbers") as ed:
+                    for fid, fields in rows:
+                        for k, v in fields.items():
+                            ed.change(lyr, fid, k, v)
         except Exception as e:
             QMessageBox.critical(self, "Assign Parcel Numbers", str(e))
             return
@@ -286,15 +307,17 @@ class NumbersDialog(QDialog):
                                     "Set an active record to retire the parent, or untick that option.")
                 return
             retire_parent = PN.find_parcel(self.fabric, self.parent_num.text().strip(), current_only=True)
+        from ..core import drafts
         try:
-            with EditSession([lyr], "Assign parcel numbers") as ed:
-                for f, _before in self._planned:
-                    for k in fields:
-                        if k == "ParentNumber" and not self.rb_split.isChecked():
-                            continue
-                        ed.change(lyr, f.id(), k, f[k])
-                if retire_parent is not None:
-                    ed.change(lyr, retire_parent.id(), "RetiredByRecord", rec)
+            with drafts.editing_view(self.fabric, rec):
+                with EditSession([lyr], "Assign parcel numbers") as ed:
+                    for f, _before in self._planned:
+                        for k in fields:
+                            if k == "ParentNumber" and not self.rb_split.isChecked():
+                                continue
+                            ed.change(lyr, f.id(), k, f[k])
+                    if retire_parent is not None:
+                        ed.change(lyr, retire_parent.id(), "RetiredByRecord", rec)
         except Exception as e:
             QMessageBox.critical(self, "Assign Parcel Numbers", str(e))
             return
@@ -304,7 +327,9 @@ class NumbersDialog(QDialog):
         n = len(self._planned)
         msg = "Numbered %d parcel(s)." % n
         if retire_parent is not None:
-            msg += " Parent %s retired." % self.parent_num.text().strip()
+            msg += " Parent %s %s." % (
+                self.parent_num.text().strip(),
+                "held until this record is posted" if drafts.is_unposted_gid(rec) else "retired")
         self.iface.messageBar().pushSuccess("Parcel Fabric", msg)
         self.iface.mapCanvas().refresh()
         self._planned = []

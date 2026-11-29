@@ -64,7 +64,10 @@ class RecordDialog(QDialog):
         self.date = QDateEdit(d if isinstance(d, QDate) and d.isValid() else QDate.currentDate())
         self.date.setCalendarPopup(True)
         self.date.setDisplayFormat("yyyy-MM-dd")
-        self.has_date.setChecked(isinstance(d, QDate) and d.isValid())
+        if self.editing:
+            self.has_date.setChecked(isinstance(d, QDate) and d.isValid())
+        else:
+            self.has_date.setChecked(True)
         self.date.setEnabled(self.has_date.isChecked())
         self.has_date.toggled.connect(self.date.setEnabled)
 
@@ -115,6 +118,13 @@ class RecordDialog(QDialog):
         form.addRow("Ground to grid", g2g)
         form.addRow("Notes", self.notes)
         lay.addLayout(form)
+        self.hold = QCheckBox("Hold this record until it is posted")
+        self.hold.setToolTip("Checked: parcels you draw stay on Unposted Parcels until you post this record. "
+                             "The live map keeps the parcels they replace. "
+                             "Uncheck only when this record should go straight onto the live map.")
+        from ..core.drafts import edits_are_unposted
+        self.hold.setChecked(True if not self.editing else edits_are_unposted(values.get("posted")))
+        lay.addWidget(self.hold)
         self.activate = QCheckBox("Start mapping now (make this the active record)")
         self.activate.setToolTip("Leave this off to file the deed now and draw it later")
         self.activate.setChecked(False)
@@ -186,6 +196,7 @@ class RecordDialog(QDialog):
             "doc_url": self.doc.text().strip(), "basis": self.basis.text().strip(),
             "notes": self.notes.toPlainText().strip(),
             "scale": self.scale.value(), "rotation": self.rotation.value(),
+            "posted": 0 if self.hold.isChecked() else 1,
         }
 
     def store_document(self, gid):

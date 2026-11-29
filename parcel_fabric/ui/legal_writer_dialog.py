@@ -22,8 +22,17 @@ from ..core.geomio import fit_gap, parts_of, polygon_rings, to_crs, unit_word
 from ..core.legal_import import parse
 
 HEADER_KEY = "ParcelFabric/legal_header"
-DEFAULT_HEADER = ("A parcel of land lying in {str}, Columbia County, Florida, being more particularly "
-                  "described as follows:")
+# 0.10.26 and earlier saved this. Treat it as unset so another county does not keep seeing it.
+_OLD_HEADER = ("A parcel of land lying in {str}, Columbia County, Florida, being more particularly "
+               "described as follows:")
+DEFAULT_HEADER = ("A parcel of land lying in {str}, being more particularly described as follows:")
+
+
+def _saved_header():
+    saved = QgsSettings().value(HEADER_KEY, DEFAULT_HEADER, type=str)
+    if not saved or saved == _OLD_HEADER:
+        return DEFAULT_HEADER
+    return saved
 
 
 class LegalWriterDialog(QDialog):
@@ -126,7 +135,7 @@ class LegalWriterDialog(QDialog):
         ar.addWidget(self.arc_tol)
         ar.addStretch(1)
         form.addRow("", ar)
-        self.header = QPlainTextEdit(QgsSettings().value(HEADER_KEY, DEFAULT_HEADER, type=str))
+        self.header = QPlainTextEdit(_saved_header())
         self.header.setMaximumHeight(60)
         self.header.setToolTip("{str} is replaced by the section, township and range (if numbering is set up)")
         form.addRow("Opening", self.header)

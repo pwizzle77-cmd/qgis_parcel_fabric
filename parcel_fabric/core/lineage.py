@@ -91,6 +91,8 @@ def walk(fabric, gid, up=True, limit=200):
 
     ``up`` walks to ancestors, otherwise to descendants.
     """
+    from . import drafts
+    drafts.remember(fabric)
     edges, seen, todo = [], {gid}, [gid]
     truncated = False
     field = "ChildID" if up else "ParentID"
@@ -109,6 +111,8 @@ def walk(fabric, gid, up=True, limit=200):
             if len(edges) >= limit:
                 truncated = True
                 break
+            if drafts.is_unposted_gid(r["RecordID"]):
+                continue                 # a held plat is not history until it is posted
             edges.append((r["ParentID"], r["ChildID"], r["Operation"], r["RecordID"]))
             nxt = r[other]
             if nxt not in seen:

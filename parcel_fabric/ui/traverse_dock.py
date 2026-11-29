@@ -324,6 +324,10 @@ class TraverseDock(QDockWidget):
             stack = lx.undoStack()
             if lx.isEditable() and (stack is None or stack.index() == 0):
                 lx.rollBack()
+        fab = self.manager.active
+        if fab is not None:
+            from ..core import drafts
+            drafts.release_view(fab)
 
     def _text(self, r, c):
         it = self.table.item(r, c)
@@ -657,27 +661,33 @@ class TraverseDock(QDockWidget):
         rep = fit = None
         legs = fab.traverse_map_legs(final.legs)
         split = EditResult()
+        from ..core import drafts
+        staged = None
         try:
-            if target in fab.parcel_types and not why:          # a bad traverse is shown as entered
-                fit = fit_traverse(fab, legs, target, self.fit.value() * fab.map_units_per_foot,
-                                   self.closed.isChecked())
-                legs = fit.legs
-            with EditSession(layers, "Traverse", commit=False) as ed:
-                for xy in fit.nodes if fit else ():
-                    node_lines(fab, target, xy, rec, ed, split)
-                n_lines, n_pts = fab.add_traverse(target, legs, rec, self.dimsrc.currentText(),
-                                                  math.radians(rot), scale, session=ed, mapped=True)
-                if building:
-                    rep = build_parcels(fab, target, rec, session=ed, outline=fit.outline if fit else None)
+            with drafts.editing_view(fab, rec):
+                if target in fab.parcel_types and not why:          # a bad traverse is shown as entered
+                    fit = fit_traverse(fab, legs, target, self.fit.value() * fab.map_units_per_foot,
+                                       self.closed.isChecked())
+                    legs = fit.legs
+                with EditSession(layers, "Traverse", commit=False) as ed:
+                    for xy in fit.nodes if fit else ():
+                        node_lines(fab, target, xy, rec, ed, split)
+                    n_lines, n_pts = fab.add_traverse(target, legs, rec, self.dimsrc.currentText(),
+                                                      math.radians(rot), scale, session=ed, mapped=True)
+                    if building:
+                        rep = build_parcels(fab, target, rec, session=ed, outline=fit.outline if fit else None)
+                staged = ed
         except EditError as e:
             QMessageBox.warning(self, "Traverse", str(e))
             return
         except Exception as e:
             QMessageBox.critical(self, "Traverse", "Could not preview the traverse: %s" % e)
             return
+        if staged is None:
+            return
         if rep is not None and not why:
             why = self._build_problem(fab, fit.outline, rep, n_lines)
-        self._staged, self._staged_why = ed, why
+        self._staged, self._staged_why = staged, why
         self._staged_sig, self._staged_rec = self._signature(), rec
         self._sync_save()
         msg = "%d line(s) and %d point(s) previewed on %s. Not saved." % (n_lines, n_pts, target)
@@ -720,6 +730,8 @@ class TraverseDock(QDockWidget):
         left = [lx.name() for lx, _mark in staged.marks
                 if lx not in staged.held and lx.isEditable()]
         self._staged = None
+        from ..core import drafts
+        drafts.release_view(fab)
         self._sync_save()
         self.canvas.refresh()
         if errors:
@@ -738,9 +750,15 @@ class TraverseDock(QDockWidget):
         self._recompute()
         if not self.split_btn.isEnabled():
             return
-        sel = list(fab.parcels.getSelectedFeatures())
+        from ..core import drafts
+        from ..core import schema as S
+        seen = {}
+        for lyr in drafts.source_layers(fab, (S.ROLE_PARCELS,)):
+            for feat in lyr.getSelectedFeatures():
+                seen[feat.id()] = feat
+        sel = list(seen.values())
         if len(sel) != 1:
-            QMessageBox.information(self, "Split Parcel", "Select ONE parcel in the fabric's Parcels layer: the "
+            QMessageBox.information(self, "Split Parcel", "Select ONE parcel on Parcels or Unposted Parcels: the "
                                     "parent this deed conveys land out of. It must already be in the fabric.")
             return
         self._discard_preview()
@@ -781,7 +799,8 @@ class TraverseDock(QDockWidget):
         except Exception as e:          # keep QGIS alive; show what happened
             QMessageBox.critical(self, title, "Nothing was saved: %s" % e)
             return
-        fab.parcels.removeSelection()
+        for lyr in drafts.source_layers(fab, (S.ROLE_PARCELS,)):
+            lyr.removeSelection()
         self.canvas.refresh()
         if res.issues:
             IssuesDialog(self.iface, title, res.summary(), res.issues, fab.records.crs()).show()

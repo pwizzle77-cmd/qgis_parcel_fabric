@@ -71,7 +71,7 @@ LAYER_LABELS = {S.ROLE_RECORDS: "Records", S.ROLE_POINTS: "Points",
 RECORD_MAP = {"name": "Name", "rtype": "RecordType", "date": "RecordedDate", "book": "Book",
               "page": "Page", "parcel_id": "QPF_ParcelID", "doc_url": "QPF_DocumentURL",
               "doc_hash": "QPF_DocumentHash", "basis": "QPF_BasisOfBearing", "notes": "QPF_Notes",
-              "scale": "QPF_ScaleFactor", "rotation": "QPF_Rotation"}
+              "scale": "QPF_ScaleFactor", "rotation": "QPF_Rotation", "posted": "QPF_Posted"}
 
 
 def quote(v):
@@ -191,8 +191,8 @@ class Fabric:
             if not isinstance(lyr, QgsVectorLayer):
                 continue
             fid = lyr.customProperty(PROP_FABRIC)
-            if not fid or lyr.customProperty(PROP_ROLE) == "history":
-                continue        # the history layer is a view, not a fabric table
+            if not fid or lyr.customProperty(PROP_ROLE) in ("history", "unposted"):
+                continue        # history and unposted layers are views, not fabric tables
             found.setdefault(fid, {})[lyr.customProperty(PROP_ROLE)] = lyr
         out = []
         need = {S.ROLE_SETTINGS, S.ROLE_RECORDS, S.ROLE_POINTS, S.ROLE_CONNECTIONS,
@@ -474,6 +474,8 @@ class Fabric:
             rec_node.setItemVisibilityChecked(False)
         self.set_show_only_current(True)
         self.ensure_plss_layers(project)
+        from . import drafts
+        drafts.ensure_layers(self, project)
         return group
 
     def ensure_plss_layers(self, project=None):
@@ -502,7 +504,9 @@ class Fabric:
     def _configure_layers(self):
         """Default values and form widgets (dropdowns) for every layer."""
         added = []
-        for role in (S.ROLE_PARCELS, S.ROLE_RECORDS):
+        for role in (S.ROLE_PARCELS, S.ROLE_RECORDS, S.ROLE_LINES, S.ROLE_POINTS, S.ROLE_CONNECTIONS):
+            if self.layers.get(role) is None:
+                continue
             try:
                 names = S.add_missing_fields(self.layers[role], role)
             except Exception as e:
@@ -559,16 +563,33 @@ class Fabric:
                 from qgis.core import QgsMessageLog
                 QgsMessageLog.logMessage("Could not restyle parcels: %s" % e, "Parcel Fabric",
                                          Qgis.MessageLevel.Warning)
+        from . import drafts
+        drafts.remember(self)
+        for lyr in self.edit_layers():
+            if lyr.customProperty(PROP_ROLE) in (S.ROLE_RECORDS, drafts.ROLE):
+                continue
+            drafts.normalize_subset(lyr)
+            if lyr.subsetString() == CURRENT and not lyr.isEditable():
+                lyr.setSubsetString(drafts.live_expr(lyr))
+        drafts.ensure_layers(self)
 
     def set_show_only_current(self, on):
-        """Hide retired features (sets a layer filter)."""
+        """Hide retired features and unposted drafts (sets a layer filter)."""
+        from . import drafts
         for lyr in self.edit_layers():
-            if lyr.customProperty(PROP_ROLE) == S.ROLE_RECORDS:
+            if lyr.customProperty(PROP_ROLE) in (S.ROLE_RECORDS, drafts.ROLE):
                 continue
             if lyr.isEditable():
                 continue  # QGIS can't change the filter while editing
             has_retired = lyr.fields().indexOf("RetiredByRecord") >= 0      # lineage has none
-            lyr.setSubsetString(CURRENT if on and has_retired else "")
+            if on and has_retired:
+                lyr.setSubsetString(drafts.live_expr(lyr))
+            elif has_retired:
+                lyr.setSubsetString(drafts.posted_expr(lyr))   # retired rows, still no drafts
+            else:
+                lyr.setSubsetString("")
+        drafts.remember(self)
+        drafts.ensure_layers(self)
 
     # ------------------------------------------------------------------
     # Records
@@ -605,14 +626,16 @@ class Fabric:
                 v = None
             out[key] = v
         out["gid"] = rec["GlobalID"]
+        if rec.fields().indexOf("QPF_Posted") < 0:
+            out["posted"] = 1
         return out
 
     def create_record(self, name, rtype="", date=None, book="", page="", doc_url="", basis="",
-                      notes="", scale=1.0, rotation=0.0, parcel_id=""):
+                      notes="", scale=1.0, rotation=0.0, parcel_id="", posted=1):
         lyr = self.records
         f = QgsFeature(lyr.fields())
         gid = S.new_guid()
-        vals = {"GlobalID": gid, "ParcelCount": 0}
+        vals = {"GlobalID": gid, "ParcelCount": 0, "QPF_Posted": 0 if posted in (0, False, "0") else 1}
         vals.update({RECORD_MAP[k]: v for k, v in dict(
             name=name, rtype=rtype, date=date, book=book, page=page, parcel_id=parcel_id,
             doc_url=doc_url, basis=basis, notes=notes, scale=scale, rotation=rotation).items()})
@@ -622,6 +645,9 @@ class Fabric:
                 f.setAttribute(i, v)
         with EditSession([lyr], "Create record") as ed:
             ed.add(lyr, f)
+        from . import drafts
+        drafts.remember(self)
+        drafts.refresh_unposted(self)
         return gid
 
     def update_record(self, gid, **values):
@@ -632,6 +658,9 @@ class Fabric:
             for k, v in values.items():
                 if k in RECORD_MAP:
                     ed.change(self.records, rec.id(), RECORD_MAP[k], v)
+        from . import drafts
+        drafts.remember(self)
+        drafts.refresh_unposted(self)
 
     # ------------------------------------------------------------------
     # Points
@@ -838,6 +867,8 @@ class EditSession:
             return ""
 
     def add(self, layer, feature):
+        from . import drafts
+        drafts.stamp_new(feature)
         user = self._current_user()
         if user:
             fields = layer.fields()
@@ -855,6 +886,10 @@ class EditSession:
         i = layer.fields().indexOf(field)
         if i < 0:
             return
+        if field == "RetiredByRecord" and value:
+            from . import drafts
+            if drafts.hold_instead(layer, fid, value):
+                return
         if not layer.changeAttributeValue(fid, i, value):
             raise RuntimeError("Could not change %s on %s" % (field, layer.name()))
         if field == "RetiredByRecord" and value:

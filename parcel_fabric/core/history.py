@@ -108,6 +108,21 @@ def undated_records(fabric):
 # --------------------------------------------------------------------------
 # The time-enabled layer
 # --------------------------------------------------------------------------
+def hide_drafts(lyr):
+    """Parcel History shows retired parcels. It does not show an unposted plat."""
+    from . import drafts
+    if lyr is None or lyr.isEditable():
+        return
+    lyr.updateFields()
+    expr = drafts.posted_expr(lyr)
+    if not expr:
+        return
+    cur = lyr.subsetString() or ""
+    if "QPF_Draft" in cur:
+        return
+    lyr.setSubsetString("(%s) AND (%s)" % (cur, expr) if cur else expr)
+
+
 def find_history_layer(fabric, project=None):
     project = project or QgsProject.instance()
     for lyr in project.mapLayers().values():
@@ -121,12 +136,14 @@ def history_layer(fabric, project=None):
     project = project or QgsProject.instance()
     lyr = find_history_layer(fabric, project)
     if lyr is not None:
+        hide_drafts(lyr)
         return lyr
     # Clone so naming and filtering this layer does not change the shared copy.
     lyr = unfiltered(fabric.parcels).clone()
     lyr.setName("Parcel History")
     lyr.setCustomProperty(PROP_FABRIC, fabric.id)
     lyr.setCustomProperty(PROP_ROLE, ROLE_HISTORY)
+    hide_drafts(lyr)
     tp = lyr.temporalProperties()
     tp.setMode(Qgis.VectorTemporalMode.FeatureDateTimeStartAndEndFromFields)
     tp.setStartField("QPF_StartDate")
@@ -134,6 +151,7 @@ def history_layer(fabric, project=None):
     tp.setLimitMode(Qgis.VectorTemporalLimitMode.IncludeBeginExcludeEnd)
     tp.setIsActive(True)
     style_history(lyr, None)
+    hide_drafts(lyr)
     project.addMapLayer(lyr, False)
     root = project.layerTreeRoot()
     parcels_node = root.findLayer(fabric.parcels.id())
@@ -169,8 +187,11 @@ def style_history(lyr, generation=None, only=None):
                                           "outline_width": "0.4"})
         old = QgsFillSymbol.createSimple({"color": "120,120,120,25", "outline_color": "#777777",
                                           "outline_width": "0.3", "outline_style": "dash"})
-        root.appendChild(QgsRuleBasedRenderer.Rule(cur, 0, 0, '"RetiredByRecord" IS NULL', "Current"))
-        root.appendChild(QgsRuleBasedRenderer.Rule(old, 0, 0, '"RetiredByRecord" IS NOT NULL', "Retired"))
+        draft = ""
+        if lyr.fields().indexOf("QPF_Draft") >= 0:
+            draft = ' AND ("QPF_Draft" IS NULL OR "QPF_Draft" = 0)'
+        root.appendChild(QgsRuleBasedRenderer.Rule(cur, 0, 0, '"RetiredByRecord" IS NULL' + draft, "Current"))
+        root.appendChild(QgsRuleBasedRenderer.Rule(old, 0, 0, '"RetiredByRecord" IS NOT NULL' + draft, "Retired"))
     lyr.setRenderer(QgsRuleBasedRenderer(root))
     s = QgsPalLayerSettings()
     s.fieldName = 'coalesce("ParcelNumber", "Name")'

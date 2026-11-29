@@ -2,8 +2,9 @@
 """Split, Divide, Merge and Copy Parallel windows.
 
 Each one works on the features selected in the fabric's Parcels (or Parcel
-Lines) layer and the active record.  They stay open, so you can do several
-edits in a row.  Merge closes after a successful merge.
+Lines) layer, or the matching Unposted layer, and the active record.  They
+stay open, so you can do several edits in a row.  Merge closes after a
+successful merge.
 """
 
 import math
@@ -199,7 +200,9 @@ class _EditWindow(QDialog):
         rec_row.addWidget(self.use_rec_btn)
         self.new_rec_btn = QPushButton("New Record...")
         self.new_rec_btn.setToolTip("File the plat, deed or agreement behind this edit (book, page, "
-                                    "and a scan or link), and make it the active record.")
+                                    "and a scan or link), and make it the active record. "
+                                    "Hold is checked, so the result stays on Unposted Parcels "
+                                    "until you post it.")
         self.new_rec_btn.clicked.connect(self._new_record)
         rec_row.addWidget(self.new_rec_btn)
         self.lay.addLayout(rec_row)
@@ -233,17 +236,22 @@ class _EditWindow(QDialog):
         self._rec_changed()
 
     def _layers(self):
-        fab = self.manager.active
-        return [fab.parcels] if self.LAYER == "parcels" else [fab.lines, fab.connections]
-
-    def selected(self):
+        from ..core import drafts
+        from ..core import schema as S
         fab = self.manager.active
         if fab is None:
             return []
-        out = []
+        roles = (S.ROLE_PARCELS,) if self.LAYER == "parcels" else (S.ROLE_LINES, S.ROLE_CONNECTIONS)
+        return drafts.source_layers(fab, roles)
+
+    def selected(self):
+        if self.manager.active is None:
+            return []
+        seen = {}
         for lyr in self._layers():
-            out += list(lyr.getSelectedFeatures())
-        return out
+            for feat in lyr.getSelectedFeatures():
+                seen[feat.id()] = feat
+        return list(seen.values())
 
     def _sel_changed(self, *_):
         sel = self.selected()
@@ -304,13 +312,36 @@ class _EditWindow(QDialog):
         if hasattr(self, "_docs_lbl"):
             self._docs_lbl.setText("")
 
+    def _record_held(self):
+        from .records_dock import edits_unposted
+        return edits_unposted(self.manager.active_record())
+
+    def _where(self):
+        if self._record_held():
+            return "Saved on Unposted Parcels until you post this record."
+        return "Saved on the live map."
+
     def _rec_changed(self, *_):
         rec = self.manager.active_record()
         if rec is None:
             self.rec_lbl.setText("<span style='color:#b3261e'>No active record - set one in the "
                                  "Records panel first.</span>")
+        elif self._record_held():
+            self.rec_lbl.setText("Edits will belong to record <b>%s</b>. "
+                                 "They go on <b>Unposted Parcels</b> until you post this record."
+                                 % (rec["Name"] or rec["GlobalID"]))
         else:
-            self.rec_lbl.setText("Edits will belong to record <b>%s</b>." % (rec["Name"] or rec["GlobalID"]))
+            self.rec_lbl.setText("Edits will belong to record <b>%s</b>. "
+                                 "They go on the <b>live map</b> because this record was posted. "
+                                 "File a new record to keep the next edit on Unposted Parcels."
+                                 % (rec["Name"] or rec["GlobalID"]))
+        if hasattr(self, "fate"):
+            if self._record_held():
+                self.fate.setText("The parcels you merge stay on the live map until you post. "
+                                  "The merged parcel is drawn on Unposted Parcels.")
+            else:
+                self.fate.setText("The parents and the lines between them are retired. "
+                                  "The merged parcel stays on the live map.")
 
     def show_line(self, geoms):
         fab = self.manager.active
@@ -321,7 +352,7 @@ class _EditWindow(QDialog):
 
     def report(self, res):
         self.iface.mapCanvas().refresh()
-        msg = "%s: %s" % (self.TITLE, res.summary())
+        msg = "%s: %s %s" % (self.TITLE, res.summary(), self._where())
         if res.issues:
             IssuesDialog(self.iface, self.TITLE, msg, res.issues, self.manager.active.records.crs()).show()
         else:
@@ -706,11 +737,10 @@ class MergeWindow(_EditWindow):
             self.apart.setToolTip("Turn on multi-polygon parcels in Fabric Settings first")
         form.addRow("", self.apart)
         self.lay.addLayout(form)
-        tip = QLabel("The parents and the lines between them are retired by the active record; "
-                     "the outside lines stay.")
-        tip.setWordWrap(True)
-        tip.setStyleSheet("color: palette(mid);")
-        self.lay.addWidget(tip)
+        self.fate = QLabel()
+        self.fate.setWordWrap(True)
+        self.fate.setStyleSheet("color: palette(mid);")
+        self.lay.addWidget(self.fate)
         self._finish_ui()
 
     def on_selection(self):
@@ -732,7 +762,7 @@ class MergeWindow(_EditWindow):
         if res is None or res.issues:
             return
         QMessageBox.information(self.iface.mainWindow(), self.TITLE,
-                                "Merge succeeded. %s" % res.summary())
+                                "Merge succeeded. %s %s" % (res.summary(), self._where()))
         self.close()
 
 

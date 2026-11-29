@@ -87,6 +87,11 @@ class FabricManager(QObject):
 
     def set_active_record(self, gid):
         Fabric.set_active_record_id(gid)
+        fab = self.active
+        if fab is not None:
+            from . import drafts
+            drafts.remember(fab)
+            drafts.refresh_unposted(fab)
         self.activeRecordChanged.emit(gid or "")
 
     def active_record(self):

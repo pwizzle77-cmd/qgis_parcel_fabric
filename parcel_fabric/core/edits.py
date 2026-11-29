@@ -216,8 +216,9 @@ def node_lines(fabric, ptype, xy, record, ed, res):
     rect = QgsRectangle(xy[0] - tol, xy[1] - tol, xy[0] + tol, xy[1] + tol)
     req = QgsFeatureRequest().setFilterRect(rect).setFilterExpression(
         "%s AND %s" % (CURRENT, type_expr(ptype)))
+    from . import drafts
     for f in list(lyr.getFeatures(req)):
-        if f["RetiredByRecord"]:          # retired earlier in this same edit
+        if f["RetiredByRecord"] or drafts.held_by(f, record):
             continue
         g = f.geometry()
         curve = _single_curve(g)
@@ -513,6 +514,14 @@ def cut_parcel(fabric, parent, cut_geoms, record, operation="Split", remainder_k
 
 def replace_parcel(fabric, parent, nodes, new_lines, record, operation, keep=None, finish_lines=None,
                    groups=None):
+    """Add ``new_lines`` inside ``parent`` and build the pieces, as one edit."""
+    from . import drafts
+    with drafts.editing_view(fabric, record):
+        return _replace_parcel(fabric, parent, nodes, new_lines, record, operation, keep, finish_lines, groups)
+
+
+def _replace_parcel(fabric, parent, nodes, new_lines, record, operation, keep=None, finish_lines=None,
+                    groups=None):
     """Add ``new_lines`` inside ``parent`` and build the pieces, as one edit.
 
     Boundary lines are split at ``nodes``.  The pieces at the ``keep`` points stay the
@@ -653,6 +662,7 @@ def add_stacked_unit(fabric, parent, number, kind, record):
         S.add_missing_fields(fabric.parcels, S.ROLE_PARCELS)
     if fields["ParcelNumber"] in PN.used_numbers(fabric):
         raise EditError("Parcel number %s is already used." % fields["ParcelNumber"])
+    from . import drafts
     lyr = fabric.parcels
     feat = _copy_attrs(parent, lyr)
     feat.setGeometry(QgsGeometry(parent.geometry()))
@@ -661,8 +671,9 @@ def add_stacked_unit(fabric, parent, number, kind, record):
                  "CreatedByRecord": record, "RetiredByRecord": None, "GlobalID": S.new_guid(),
                  "IsSeed": 0, "Name": fields["ParcelNumber"]})
     _set(feat, vals)
-    with EditSession([lyr], "Stacked unit") as ed:
-        ed.add(lyr, feat)
+    with drafts.editing_view(fabric, record):
+        with EditSession([lyr], "Stacked unit") as ed:
+            ed.add(lyr, feat)
     L.add(fabric, record, "Stack", [parent], [feat])
     res = EditResult(children=[fields["ParcelNumber"]])
     res.messages.append("Stacked %s on the same polygon; no new lines." % kind)
@@ -746,6 +757,13 @@ def divide_cuts(parcel_geom, azimuth, mode="equal_area", count=2, area=None, fli
 # Merge
 # --------------------------------------------------------------------------
 def merge_parcels(fabric, parents, record, keep_number=None, apart=False):
+    """Merge current parcels of one type into one new parcel."""
+    from . import drafts
+    with drafts.editing_view(fabric, record):
+        return _merge_parcels(fabric, parents, record, keep_number, apart)
+
+
+def _merge_parcels(fabric, parents, record, keep_number=None, apart=False):
     """Merge current parcels of one type into one new parcel.
 
     ``keep_number``: a parent's number for the merged parcel, or None for a
@@ -820,8 +838,9 @@ def merge_parcels(fabric, parents, record, keep_number=None, apart=False):
         covered = []
         band_box = boundary.boundingBox()
         band_box.grow(tol * 2)
+        from . import drafts
         for f in list(lines.getFeatures(req)):
-            if f["RetiredByRecord"]:
+            if f["RetiredByRecord"] or drafts.held_by(f, record):
                 continue
             seg = _seg(f.geometry())
             if seg.isEmpty() or seg.length() <= 0:
@@ -981,15 +1000,18 @@ def retire_orphan_points(fabric, area, record, ed, ptype=None):
     tol = fabric.tolerance
     box = area.boundingBox().buffered(tol)
     ends = []
+    from . import drafts
     for lyr in (fabric.lines, fabric.connections):
         for f in lyr.getFeatures(QgsFeatureRequest().setFilterRect(box).setFilterExpression(CURRENT)):
-            if f["RetiredByRecord"]:
+            if f["RetiredByRecord"] or drafts.held_by(f, record):
                 continue
             curve = _single_curve(f.geometry())
             if curve is not None:
                 ends += [_xy(curve.startPoint()), _xy(curve.endPoint())]
     n = 0
     for p in fabric.points.getFeatures(QgsFeatureRequest().setFilterRect(box).setFilterExpression(CURRENT)):
+        if drafts.held_by(p, record):
+            continue
         q = _xy(p.geometry().asPoint())
         if not area.buffer(tol, 2).contains(p.geometry()):
             continue
@@ -1053,10 +1075,12 @@ def copy_parallel(fabric, line_feats, distance, side, target, record, dim_source
                 new_pts.append(fabric.new_point_feature(xy[0], xy[1], record))
     if not new_lines:
         raise EditError("Select one or more fabric lines to copy.")
-    with EditSession([lyr, fabric.points], "Copy Parallel") as ed:
-        for nf in new_lines:
-            ed.add(lyr, nf)
-        for p in new_pts:
-            ed.add(fabric.points, p)
+    from . import drafts
+    with drafts.editing_view(fabric, record):
+        with EditSession([lyr, fabric.points], "Copy Parallel") as ed:
+            for nf in new_lines:
+                ed.add(lyr, nf)
+            for p in new_pts:
+                ed.add(fabric.points, p)
     res.lines_added = len(new_lines)
     return res

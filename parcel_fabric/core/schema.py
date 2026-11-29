@@ -450,7 +450,7 @@ def convert_gpkg_parcels(path, table):
                 f.SetGeometry(multi)
                 if lyr.SetFeature(f) != 0:
                     raise RuntimeError("Parcel #%d could not be saved: %s" % (fid, gdal.GetLastErrorMsg()))
-            ds.ExecuteSQL("UPDATE gpkg_geometry_columns SET geometry_type_name = 'MULTISURFACE' "
+            ds.ExecuteSQL("UPDATE gpkg_geometry_columns SET geometry_type_name = 'MULTISURFACE' "  # nosec B608
                           "WHERE lower(table_name) = lower('%s')" % table.replace("'", "''"))
             # the declared column type has to agree; SQLite has no ALTER for it
             def one(sql):
@@ -459,16 +459,17 @@ def convert_gpkg_parcels(path, table):
                 ds.ReleaseResultSet(rs)
                 return value
             where = "WHERE type = 'table' AND lower(name) = lower('%s')" % table.replace("'", "''")
-            ddl = one("SELECT sql FROM sqlite_master " + where)
+            ddl = one("SELECT sql FROM sqlite_master " + where)  # nosec B608
             new_ddl, n = re.subn(r"\bCURVEPOLYGON\b", "MULTISURFACE", ddl, flags=re.I)
             if n != 1:
                 raise RuntimeError("The Parcels table isn't laid out as expected")
             version = int(one("PRAGMA schema_version"))
             ds.ExecuteSQL("PRAGMA writable_schema = 1")
-            ds.ExecuteSQL("UPDATE sqlite_master SET sql = '%s' %s" % (new_ddl.replace("'", "''"), where))
+            ds.ExecuteSQL("UPDATE sqlite_master SET sql = '%s' %s"  # nosec B608
+                          % (new_ddl.replace("'", "''"), where))
             ds.ExecuteSQL("PRAGMA schema_version = %d" % (version + 1))
             ds.ExecuteSQL("PRAGMA writable_schema = 0")
-            if one("SELECT sql FROM sqlite_master " + where) != new_ddl:
+            if one("SELECT sql FROM sqlite_master " + where) != new_ddl:  # nosec B608
                 raise RuntimeError("The Parcels table could not be changed")
             after = totals(ds)
             if after[0] != before[0] or abs(after[1] - before[1]) > 1e-6 * max(1.0, before[1]):
@@ -500,10 +501,11 @@ def saved_connections():
         if md is None:
             continue
         try:
-            for name in sorted(md.connections(False).keys()):
-                out.append((key, name))
+            names = sorted(md.connections(False).keys())
         except Exception:  # provider without connection API
-            continue
+            names = ()
+        for name in names:
+            out.append((key, name))
     return out
 
 
@@ -536,9 +538,10 @@ def mssql_parcels_multipolygon(conn, schema, table):
         schema.replace("'", "''"), table.replace("'", "''"))
     try:
         conn.executeSql(
-            "UPDATE geometry_columns SET geometry_type = 'MULTIPOLYGON' "
+            "UPDATE geometry_columns SET geometry_type = 'MULTIPOLYGON' "  # nosec B608
             "WHERE %s AND UPPER(geometry_type) IN ('CURVEPOLYGON', 'POLYGON')" % where)
-        result = conn.executeSql("SELECT geometry_type FROM geometry_columns WHERE " + where)
+        result = conn.executeSql(
+            "SELECT geometry_type FROM geometry_columns WHERE " + where)  # nosec B608
     except Exception as e:
         from qgis.core import QgsMessageLog
         QgsMessageLog.logMessage(

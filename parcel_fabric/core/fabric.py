@@ -37,6 +37,16 @@ def _result_ok(result):
         return bool(result[0])
     return bool(result)
 
+
+def _rollback(tr):
+    """Roll a transaction back. Log a failed rollback; the caller still reports the original error."""
+    try:
+        tr.rollback()
+    except Exception as err:
+        from qgis.core import QgsMessageLog
+        QgsMessageLog.logMessage("Could not roll back: %s" % err,
+                                  "Parcel Fabric", Qgis.MessageLevel.Warning)
+
 from . import schema as S
 from . import units as U
 from .geomio import is_mercator
@@ -885,10 +895,7 @@ class EditSession:
                 if tr is None:
                     lx.rollBack()
         if tr is not None and (errors or not _result_ok(tr.commit())):
-            try:
-                tr.rollback()
-            except Exception:
-                pass
+            _rollback(tr)
             if not errors:
                 errors.append("the database transaction could not be committed")
         if errors:

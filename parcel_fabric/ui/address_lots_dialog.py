@@ -41,7 +41,7 @@ class AddressLotsDialog(QDialog):
         self.plans = []
         try:
             self.engine, self.ctx = NL.context()
-            self.info.setText("Select the new lots in the Parcels layer and click <b>Plan Selected Lots</b>. "
+            self.info.setText("Choose the new lots in the Parcels layer and click <b>Plan Selected Lots</b>. "
                               "Numbers come from the NENA plugin's ranging on <b>%s</b>; each lot is "
                               "addressed to its nearest centerline. Check corner lots before writing." %
                               self.ctx.rcl.name())

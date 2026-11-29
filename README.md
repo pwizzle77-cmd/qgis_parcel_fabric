@@ -1,400 +1,522 @@
 # Parcel Fabric for QGIS
 
-A records-driven parcel fabric for QGIS, modelled on the ArcGIS Pro parcel fabric.
-Every line, point and parcel belongs to the legal record (plat, deed, survey) that
-created it. Field names match Pro's parcel fabric so data moves between the two.
-Independent of Esri. Pure Python: QGIS, its bundled Qt and the standard library only.
+Parcel Fabric is a records-driven parcel map for property appraisers and mappers.
+Every line, corner, and parcel belongs to the plat, deed, or survey that created it.
+When a parcel is split, merged, or rebuilt, the old feature is retired and kept.
+Nothing is thrown away, so you can see what the map looked like before the change
+and which document did it.
 
-**Status: 0.10.26.** Test it on a copy of real data before
-using it for production work.
+Field names follow the ArcGIS Pro parcel fabric, so a fabric can move between the
+two. The plugin is independent of Esri. It is pure Python: QGIS, the Qt that
+comes with QGIS, and the standard library.
+
+**Version 0.10.27.** QGIS 3.40 or newer, including QGIS 4. Test a new office
+database on a copy before you use it for the live roll.
 
 ## Install
 
-1. Run `python build_plugin.py` to make `dist/parcel_fabric-0.10.26.zip`.
-2. In QGIS: **Plugins → Manage and Install Plugins → Install from ZIP**, pick the zip.
-3. Enable **Parcel Fabric**. The toolbar shows Records, Traverse, Build, Assign Parcel
-   Numbers and Check Fabric, plus the active record. **More** holds the rest. The same
-   commands are in the **Parcel Fabric** menu.
+From QGIS: **Plugins → Manage and Install Plugins**, search for **Parcel Fabric**,
+and install it. Or install a zip:
 
-Targets QGIS 3.40+ and Qt 5/6 (QGIS 4.x).
+1. Download `parcel_fabric-0.10.27.zip` from the
+   [GitHub release](https://github.com/pwizzle77-cmd/qgis_parcel_fabric/releases/tag/v0.10.27),
+   or run `python build_plugin.py` to make `dist/parcel_fabric-0.10.27.zip`.
+2. **Plugins → Install from ZIP** and pick that file.
+3. Enable **Parcel Fabric**.
 
-## Phase 1 workflow
+The toolbar shows Records, Traverse, Build, Assign Parcel Numbers, and Check
+Fabric, then the active record, Split, Merge, and the next step. **More** holds
+the rest. The same commands are in the **Parcel Fabric** menu.
 
-1. **New Fabric** – choose a GeoPackage file or a saved database connection
-   (PostgreSQL/PostGIS, SQL Server, Oracle), a projected CRS in feet, and the
-   parcel types (default `Tax, Lot`). All types share one `Parcels` and one
-   `Parcel_Lines` table; the `ParcelType` field says which is which. Choose US
-   survey or international feet. **Add Fabric to Map** opens an existing one.
-2. **Fabric Settings** – set the document folder and how files are named
-   (tokens `{type} {book} {page} {name} {year} {date} {id}`, e.g. folder
-   `{type}/Book {book}`, file `{type}_B{book}_P{page}`), and, if you
-   don't want the default, choose your own PLSS layer(s) for parcel numbers (see below).
-   Use a State Plane (or other survey) coordinate system: Web Mercator and
-   latitude/longitude are refused because they distort distances and bearings.
-3. **Records** panel – **New Record** files a plat or deed (type, book, page, scan)
-   without drawing it. Leave **Start mapping now** off. **Not mapped yet** lists
-   records that have no parcels. **Set Active** when you are ready to draw one:
-   new lines, points and parcels are stamped with that record, and so are
-   hand-digitized features. **Attach...** copies a scan into the document folder
-   and names it from the record. **Edit...** corrects a record; if the book or
-   page changes, the stored file can be renamed to match. **Document** opens the scan.
-4. **Traverse** – pick or type the point of beginning (snaps to fabric points),
-   then type courses (`N 45-30-15 E`, `S45°30'15"W`; distances in feet, or add
-   `m`, `ch`, `rd`, `lk`, `vr`). Curves take a radius, a side (R/L), an arc,
-   chord, delta or tangent length, and say whether the bearing is the chord,
-   tangent, radial, or tangent to the previous course. **Paste description...**
-   uses COGO Workbench's parser and review step. The panel shows misclose, ratio
-   and area live; Compass rule adjustment is optional. **Preview** puts the
-   lines, points and parcel on the map without saving. **Save** writes
-   them, and only when the traverse is good: there is an active record, the misclose is
-   within the Fabric Settings ratio, the ends meet within the snap tolerance (use Compass
-   rule for a small gap), no courses cross and the parcel builds. An open traverse must
-   start and end on fabric points, or go to Connections.
-   Traverse a parcel all the way round even where it adjoins others: corners within *Fit to
-   existing lines within* are held to existing corners and lines, courses along existing
-   lines reuse them (a neighbour's line is split at a new corner), and the preview reports
-   the largest adjustment. The lines keep the record's bearings and distances.
-   **Clear** throws that preview away and leaves the courses. The lines are COGO-attributed true arcs.
-   Start X/Y are in the fabric CRS. Traverse converts course offsets from the
-   selected foot definition to the fabric's linear map units, so meter-based
-   fabrics draw at the correct size too. Record COGO dimensions, closure and
-   calculated area remain in feet/square feet. Geographic (degree) fabric CRSs
-   are rejected. This conversion affects newly created traverses; existing lines
-   are not resized. **Read Deed (AI)...** loads a deed scan into these courses.
-5. **Build** – closed loops of current lines become parcels with true curves.
-   A seed polygon (`IsSeed = 1`) inside a loop passes its name on. Misclose and
-   `CalculatedArea` come from the record dimensions. The record's footprint and
-   `ParcelCount` update. Building again rebuilds; it never duplicates.
-   New parcels are numbered as they are built (PLSS comes from the BLM service unless you chose layers).
-   **PLSS source.** Online PLSS data is split into layers (townships/ranges and
-   sections), so the plugin looks the parcel's point up in each layer: the section
-   from the sections layer, township + N/S + range from the township layer. Out of
-   the box it uses the **BLM National PLSS CadNSDI** REST service
-   (`gis.blm.gov/arcgis/rest/services/Cadastral/BLM_Natl_PLSS_CadNSDI/MapServer`,
-   layer 2 sections `FRSTDIVNO`; layer 1 townships `TWNSHPNO`, `TWNSHPDIR`, `RANGENO`).
-   Those two layers are added (unchecked) to the fabric's layer group. Only the
-   features at each parcel are requested, so nothing national is downloaded.
-   Fabric Settings > Parcel numbers: untick *Use the BLM National PLSS service* to
-   pick your own sections layer and (optionally) a township layer with field
-   mappings. Leave the township layer empty to use one combined layer with section,
-   township, range (and optional N/S) fields - existing setups keep working.
-   Needs internet for the default; if it's unreachable, parcels are built un-numbered
-   with a message and can be numbered later.
-6. **Assign Parcel Numbers** – the strap generator still makes numbers like
-   `12-4S-16-02942-000`. Select parcels, then either give them the next unused ID in
-   their section-township-range (split `000`), or number them as splits of a parent:
-   `-001`, `-002`... continuing from the highest split already used, north-west
-   to south-east. The parent can be retired by the active record at the same
-   time. Retired numbers are never reused. A strap also fills `Section` 12,
-   `Township` 4S, `Range` 16, `ParcelID` `02942-000`, `ParcelSeq` 2942 and `SplitNo` 0.
-   **Type each parcel's roll ID** stores the county's own parcel ID as typed
-   (up to 30 characters) and clears those strap parts.
-   **Fabric Settings > Parcel numbers** sets how an existing number splits on import:
-   the separator, how many trailing digits count as the split, and the parent suffix.
-   The same three boxes are on Import / Export > Parcel layer. Defaults are `-`, 3 digits,
-   and parent `000`, so `12345-002` and a Florida strap keep working.
-7. **Check Fabric** – the window opens immediately and names the check that is running. It looks for open loops, lines without COGO, line ends without points,
-   poor misclose, stated vs calculated area over 1%, unbuilt seeds, features with
-   no record, overlaps, and gaps wider than the snap tolerance but still a sliver
-   (a road-width opening is left alone). A condo or common-area unit that sits on
-   its land parcel is not an overlap. Double-click a row to zoom.
+| Shortcut | Tool |
+| --- | --- |
+| Alt+Shift+R | Records |
+| Alt+Shift+T | Traverse |
+| Alt+Shift+B | Build |
+| Alt+Shift+N | Assign Parcel Numbers |
+| Alt+Shift+C | Check Fabric |
 
-Ground to grid: set `QPF_ScaleFactor` and `QPF_Rotation` (degrees) on the record.
-Traverse applies them to the geometry; lines keep the record dimensions and store
-`Scale` / `Rotation`, as in Pro.
+Records and Traverse are docks. If the dock is narrow, scroll to reach the buttons.
 
-## Phase 2: editing parcels
+## A normal day
 
-All of these need an **active record**; whatever they change is retired by that
-record (never deleted) and the new features belong to it. They work on the
-features selected in **Parcels** (or **Parcel Lines**) and stay open for the next edit.
+The toolbar names the next step.
 
-- **Split Parcel** – select one parcel, **Draw Cut Line** across it (snaps to fabric
-  points; right-click to finish), **Apply**. Boundary lines the cut crosses are split
-  in two (old line retired; halves keep the record distance in proportion and point
-  back with `ParentLineID`). The pieces are built and numbered as splits of the
-  parent (`-001`, `-002`...).
-- **Split by a deed** (in **Traverse**) – set the deed (e.g. a quitclaim) as the active
-  record, paste or type the land it conveys, and pick the point of beginning. If the
-  description commences elsewhere, pick that point instead and the tie calls are run to
-  the POB. Select the parent parcel and press **Split Selected Parcel**. Deed corners
-  within *Fit to existing lines within* are held to the parent's corners and lines; a corner
-  further outside is refused. Courses inside the parent become new lines with the deed's
-  bearings and distances; courses along the boundary reuse the parent's lines. Check the
-  acreages and largest adjustment, then choose whether the remainder keeps the number.
-- **Divide Parcel** – equal areas, equal widths, or set-area lots with the rest as a
-  remainder, with cut lines parallel to a bearing (or **Pick a Line**). **Preview**
-  shows the cuts and acreages first.
-- **Remainder** (Split and Divide) – every piece becomes new and the parent is
-  retired, or the largest piece (for set-area lots, the leftover) stays the parent
-  with its number and record.
-- **Merge Parcels** – select touching parcels of one type; the lines between them
-  and the parents are retired and one parcel is built. Keep one parent's number
-  or take a new one.
-- **Multi-polygon parcels** – one parcel number can have several polygons. New GeoPackage
-  and PostgreSQL fabrics allow it; for an older GeoPackage fabric use **Fabric Settings >
-  General > Allow multi-polygon parcels**, which saves a copy of the file first. (SQL Server
-  has no curved multi-polygon type, so parcels stay single there.) Select the parcels and use
-  **Merge Parcels** with *Join parcels that don't touch*; **Separate Multi-Polygon Parcel**
-  makes each polygon its own parcel again. Misclose is the worst polygon's and the area is
-  the total. A deed split keeps every remaining polygon under the parent's number. Separate
-  a parcel before using Divide or Subdivide on it.
-- **Stacked Unit** (More menu) – a condo or common-area parcel on the same polygon
-  as the land parcel, with its own parcel number and no new boundary lines. Build
-  leaves that copy alone. Do not build the same area again expecting a new loop.
-- **Copy Parallel** – offset copies of selected lines (straight or curved) to the
-  right or left, into a parcel type or Connections; corner points are added.
-- **Parcel Lineage** – parents and children of a parcel, current or retired, by
-  record. Export CSV, a GraphViz DOT chart, or a printable page.
+1. **File the record.** In Records, **New Record** stores the plat or deed: type,
+   book, page, date, and the scan. You can file it before anyone draws it.
+2. **Set it active.** New lines, points, and parcels are stamped with that record.
+   Hand-drawn features are too.
+3. **Map it.** Traverse a description, or split or merge parcels already on the map.
+4. **Build**, if you drew lines and still need the polygon.
+5. **Assign Parcel Numbers** when the new parcels need a roll number.
+6. **Check Fabric** before you call the work done.
 
-Shared boundaries are never duplicated: there's no "copy lines to record" step,
-because neighbours keep using the same lines. Pro's Align Parcels isn't included;
-your Align Edge plugin covers that edit.
+## Start a fabric
 
-## Parcel History (map timeline)
+**More → New Fabric** creates one in a GeoPackage or in a saved database
+connection (PostgreSQL/PostGIS, SQL Server, or Oracle). Pick a projected
+coordinate system in feet, US survey feet or international feet, and the parcel
+types (the default is `Tax, Lot`). Every type shares one `Parcels` table and one
+`Parcel_Lines` table. `ParcelType` says which is which.
 
-Every parcel carries `QPF_StartDate` (the recorded date of the record that created
-it) and `QPF_EndDate` (the recorded date of the record that retired it). They are
-kept up to date after every build, split, divide, merge and record edit.
+**More → Add Fabric to Map** opens a fabric that already exists.
 
-- The **Parcel History** layer shows every parcel ever recorded, current and
-  retired, and is time-enabled: QGIS's **Temporal Controller** shows the parcel map
-  as it stood on any date, and can export an animation.
-- The **Parcel History** window: pick a parcel (current or retired, or type its
-  number). It finds the original parcel(s) and every split, divide and merge that
-  came from them, colours the family by generation, and lists each step with its
-  date and record. Click a step, drag the slider or press **Play** to watch the
-  parcel change on the map. **Today** shows the present.
-- **History Handout** writes a printable page: for every step, the record (book,
-  page, document link), what became what with acreages, and a map of that date.
-- Check Fabric warns about records with no recorded date, because history can't
-  place them in time.
+Use a State Plane or another survey coordinate system. Web Mercator and
+latitude/longitude are refused, because they distort bearings and distances.
 
-## Descriptions, comparisons and reports
+**More → Fabric Settings**
 
-- **Write Legal Description** – works on the polygon selected in ANY layer (fabric
-  parcels, the county's parcels, a sketch). Choose the coordinate system to measure
-  in, the point of beginning (most northwesterly corner or one you click), direction,
-  and an optional commencement tie from a point you click (e.g. a section corner).
-  True curves are described with radius, central angle, arc and chord, tangent or
-  non-tangent; curves that were densified into many vertices are recognised again;
-  near-straight vertices are joined. Holes become LESS AND EXCEPT parts. `{str}` in
-  the opening line fills in the section, township and range. A **self-check** reads
-  the boundary calls back from the point of beginning (a commencement tie is left
-  out), closes them, and reports the farthest written point from the polygon
-  boundary. More than about 0.1 foot is marked not good. If the parcel's record
-  has a ground-to-grid scale other than 1, the check says so. The written distances
-  stay the record distances.
-- **Compare with Existing Parcels** – pairs fabric parcels (selected, in view, or all)
-  with an existing parcel layer, by parcel number or by overlap, and lists area
-  difference, largest offset, shift and overlap. **Show Differences on Map** adds
-  the slivers as a scratch layer.
-- **Traverse > Compare to Selected Polygon** – how a traverse fits an existing polygon
-  before you create anything.
-- **Records > Closure Report** – every course, misclose, precision and area (record
-  vs. coordinates vs. stated) for a record's parcels, as a printable page.
+- **General.** Parcel types, snap tolerance, closure ratio, and how closely a new
+  traverse must fit existing lines. **Allow multi-polygon parcels** lets one
+  parcel number hold several polygons. On an older GeoPackage this saves a
+  backup of the file first.
+- **Documents.** The folder for scans, and the folder and file names. Tokens are
+  `{type}`, `{book}`, `{page}`, `{name}`, `{year}`, `{date}`, and `{id}`.
+  Example: folder `{type}/Book {book}`, file `{type}_B{book}_P{page}`.
+- **Parcel numbers.** How a number splits into a parent and a suffix (default
+  `-`, 3 digits, parent `000`, so `12345-002` and a Florida strap both work),
+  and where section, township, and range come from.
+- **AI Services.** Optional. See Read Deed below.
+- **Multi-user.** Database rules so a retired feature stays retired and fabric
+  features cannot be deleted.
+- **Maintenance.** Indexes, statistics, and space, for a database that only grows.
 
-## Read Deed (AI) – optional, configurable services
+**More → Default Style** restyles the fabric group. Points show from 1:4,000,
+lines from 1:12,000, lots from 1:24,000, and blocks from 1:50,000, and closer.
+Parcels and subdivisions stay visible at every scale.
 
-**Traverse > Read Deed (AI)...** turns a deed file into Traverse courses:
+Ground to grid lives on the record: `QPF_ScaleFactor` and `QPF_Rotation`
+(degrees). Traverse applies them to the shape. The line still stores the record
+bearing and distance, plus `Scale` and `Rotation`.
 
-1. **Read Document** – every page (a PDF, even one that already has text, or a PNG,
-   JPG or TIF) is rendered and transcribed by a vision model. Embedded PDF text is
-   not used. The default local model is [Ollama](https://ollama.com) `deepseek-ocr`
-   (`ollama pull deepseek-ocr`); `qwen2.5vl` and `gemma4` also work. The text is
-   editable so you can fix misread characters.
-2. **Find Description** – picks out the legal description (from "Commence/Begin at"
-   to the last "Point of Beginning"); **Ask AI to Find It** is the fallback.
-3. **Extract Calls** – COGO Workbench's parser reads the calls first. **Ask AI About
-   Unread Calls** sends only the clauses it couldn't read to the model, which must
-   quote the deed; an answer is rejected if its quote isn't in the deed or its numbers
-   aren't in the quote. AI-read calls are shown in orange.
-4. Closure and area show as you go. Nothing loads into Traverse until you tick "I
-   checked every call against the deed". The deed can be attached to the active record.
+## Records and documents
+
+The Records dock is the list of plats, deeds, and surveys.
+
+- **New Record** files one. Leave **Start mapping now** off if you are only
+  indexing the document. **Not mapped yet** lists records that have no parcels.
+- **Set Active** chooses the record that the next edit belongs to. The toolbar
+  shows its name, book, and page.
+- **Attach** copies a scan into the document folder and names it from the record.
+  **Document** opens that scan. **Edit** corrects the record. If the book or page
+  changes, the file can be renamed to match.
+- **Closure Report** is a printable page for that record: every course, the
+  misclose, the precision, and the area from the record, from the coordinates,
+  and from the stated area.
+- **Remove mistake** is the one undo that really deletes. It removes what that
+  record created and restores what that record retired, and only when no later
+  record used the work. The scan stays in the folder. For a throwaway file,
+  delete the GeoPackage.
+
+A parcel can carry more than the one record that created it. **Parcel Documents**
+holds each extra deed. Split and Merge have **Attach document** for the book,
+page, and scan of the deed you are mapping. Those deeds are copied onto the new
+parcels, and the parcel report lists them as other documents.
+
+## Draw a parcel
+
+**Traverse** is for a metes-and-bounds description.
+
+- Pick or type the point of beginning. It snaps to fabric corners. Start X and Y
+  keep every digit.
+- Type a course as `N 45-30-15 E` or `S45°30'15"W`. Distances are feet unless
+  you add `m`, `ch`, `rd`, `lk`, or `vr`.
+- A curve takes a radius, a side (R or L), and an arc, chord, delta, or tangent
+  length. Say whether the bearing is the chord, the tangent, the radial, or the
+  tangent of the previous course. Curves are stored as true arcs.
+- **Paste description** reads a legal description with the COGO Workbench parser
+  and lets you review it before the courses fill in.
+- Misclose, ratio, and area update as you type. Compass rule adjustment is
+  optional.
+- **Preview** draws the lines, points, and parcel without saving. **Clear**
+  drops that preview and leaves the courses.
+- **Save** writes them only when the traverse is good: there is an active record,
+  the misclose is inside the ratio in Fabric Settings, the ends meet within the
+  snap tolerance, no courses cross, and the parcel builds. An open traverse must
+  start and end on fabric points, or go to Connections.
+- Where the new parcel adjoins one already mapped, corners within the fit
+  distance are held to existing corners and lines. A course that runs along an
+  existing line reuses it, and a neighbor's line is split at a new corner. The
+  preview reports the largest adjustment. The lines keep the record bearings
+  and distances.
+- Course offsets are converted from the foot definition you chose into the
+  fabric's map units, so a meter fabric draws at the right size. Record
+  dimensions, closure, and calculated area stay in feet and square feet.
+  Existing lines are not resized.
+
+**Read Deed (AI)** is optional. It turns a deed file into those courses. Details
+are below.
+
+**Build** turns closed loops of current lines into parcels, curves included. A
+seed polygon (`IsSeed = 1`) inside a loop passes its name on. Misclose and
+`CalculatedArea` come from the record dimensions. The record's footprint and
+parcel count update. Building again rebuilds the same loops. It does not make
+a second copy. New parcels are numbered as they are built.
+
+**Assign Parcel Numbers** writes the roll number on the parcels you select.
+
+- A strap looks like `12-4S-16-02942-000`. That fills `Section` 12, `Township`
+  4S, `Range` 16, `ParcelID` `02942-000`, `ParcelSeq` 2942, and `SplitNo` 0.
+- **Next unused ID** takes the next free number in that section, township, and
+  range, with split `000`.
+- **Splits of a parent** writes `-001`, `-002`, and so on, from the highest split
+  already used, northwest to southeast. The parent can be retired by the active
+  record at the same time. A retired number is never reused.
+- **Type each parcel's roll ID** stores the county's own id, up to 30 characters,
+  and clears the strap parts.
+
+Section, township, and range come from PLSS layers. Out of the box the plugin
+uses the BLM National PLSS service (sections, plus townships for township and
+range). Only the features at each parcel are requested. The two layers are added
+to the fabric group, unchecked. In Fabric Settings you can turn that off and
+pick your own sections layer and, if you need it, a township layer. If the
+service cannot be reached, parcels are built without numbers and you can number
+them later.
+
+**Check Fabric** opens at once and names the check it is running. It looks for
+open loops, lines without COGO, line ends without points, a poor misclose,
+stated area against calculated area over 1 percent, unbuilt seeds, features
+with no record, overlaps, and gaps that are wider than the snap tolerance but
+still a sliver. A road-width opening is left alone. A condo or common-area unit
+on its land parcel is not an overlap. A shared edge a hair apart, inside
+tolerance, is not an overlap. An empty parcel, a self-crossing straight parcel,
+and a repeated vertex are reported too. Double-click a row to zoom. Records
+with no recorded date are listed, because Parcel History cannot place them.
+
+## Change a parcel
+
+These tools need an active record. What they replace is retired by that record.
+The new features belong to it. They use the parcels or lines you have selected,
+and the window stays open for the next edit.
+
+**Split** (on the toolbar) cuts one selected parcel.
+
+- **Draw Cut Line** snaps to fabric points. Right-click to finish. A click near
+  the parcel's own edge lands on that edge, so you can cut a piece out of one
+  side as well as straight across.
+- **Use historic lines** draws the retired sides inside that parcel in blue.
+  Those are the old sides of a parcel that was merged. Click the sides that
+  touch. They are joined into the one cut. Click a side again to drop it.
+  Right-click to stop. The rest of the county's retired lines stay hidden.
+  A side that already lies on the outside line is not drawn again.
+- Boundary lines the cut crosses are split. The old line is retired. Each half
+  keeps its share of the record distance and points back with `ParentLineID`.
+- The pieces are numbered as splits of the parent (`-001`, `-002`, …).
+- **Remainder:** every piece can be new and the parent retired, or the largest
+  piece can stay the parent, with its number and its record.
+
+**Traverse → Split Selected Parcel** cuts a parent by a deed. Set the deed as
+the active record, paste or type what it conveys, and pick the point of
+beginning. If the description starts somewhere else, pick that point and the
+tie calls run to the point of beginning. Deed corners within the fit distance
+are held to the parent's corners and lines. A corner further outside is refused.
+Courses inside the parent become new lines with the deed's bearings and
+distances. Courses along the boundary reuse the parent's lines. Check the
+acreages and the largest adjustment, then choose whether the remainder keeps
+the number. Every polygon the deed does not take stays under the parent's number.
+
+**More → Divide Parcel** cuts one parcel into equal areas, equal widths, or
+lots of a set area with the rest as the remainder. The cuts run parallel to a
+bearing, or to a line you pick. **Preview** shows the cuts and the acreages
+before anything is saved. The remainder choice is the same as Split.
+
+**Merge** (on the toolbar) joins the selected parcels of one type into one.
+The lines between them, and the parent parcels, are retired. Keep one parent's
+number or take a new one. Parcels that share a side a hair apart, inside
+tolerance, count as touching. The message names the gap when they do not.
+**Join parcels that don't touch** makes one multi-polygon parcel out of pieces
+that are really separate. Each parcel's other documents are carried onto the
+new one.
+
+**More → Separate Multi-Polygon Parcel** makes each polygon its own parcel
+again. Separate a parcel before you Divide or Subdivide it.
+
+One parcel number can hold several polygons on GeoPackage and PostgreSQL.
+Misclose is the worst polygon's. Area is the total. SQL Server stores several
+polygons as one straight MultiPolygon. Curves on a SQL Server parcel are stored
+as straight segments. GeoPackage and PostGIS keep true curves. A table that
+still holds one polygon per row keeps each part as its own current parcel.
+
+**More → Copy Parallel** offsets the selected lines, straight or curved, to the
+right or left, into a parcel type or into Connections. Corner points are added.
+
+**More → Stacked Unit** puts another parcel number on the same polygon as the
+land parcel: a condo or a common area. There are no new boundary lines. Build
+leaves that copy alone.
+
+**More → Subdivide Block** lays lots out on one selected block.
+
+- Set the street bearing, or pick the frontage line. Lot lines run square to it.
+- Choose lots of a set width (the leftover is the last lot) or a count of equal
+  frontage. Lots can go on both sides of the block. You can start from the
+  other end.
+- Zoning can require a minimum area and frontage. Preview lists every lot's
+  acres and frontage and flags the ones that fail.
+- Apply cuts the block under the active record, stores the subdivision, block,
+  and lot (from the number you set, northwest to southeast), and stores each
+  lot's width and depth.
+
+Labels show the lot and that width by depth, and the acreage when the polygon
+is over 1 acre.
+
+Shared boundaries are never copied onto the new record. Neighbors keep using
+the same line. Aligning an edge to a neighbor is the job of the Align Edge
+plugin.
+
+## History of a parcel
+
+**More → Parcel Lineage** lists the parents and children of one parcel, current
+or retired, and the record for each step. Export a CSV, a GraphViz chart, or a
+printable page. If the family is larger than the search allows, the page says
+so.
+
+**More → Parcel History** plays that family on the map.
+
+- Pick a parcel, current or retired, or type its number. **Whole family** starts
+  from the original parcel. Untick it to start from the parcel you picked.
+- The first step is that original parcel, before any split. Each later step
+  shows the map after that split or merge. A condo stacked on the land stays
+  on the map with the land.
+- **Play**, the slider, or a click on a step moves through them. **Today** jumps
+  to the last step. **History Handout** writes a page with a map, the book and
+  page, and the acreages for every step.
+- Dates come from each record's recorded date. A record with no date still
+  changes the picture, and it sorts last.
+- The Parcel History layer includes retired parcels and is time-enabled, so
+  QGIS's Temporal Controller (**View → Panels → Temporal Controller**) can show
+  the whole fabric on a date when this window is closed.
+
+**More → Parcel Report** is a one-page handout for one parcel: area, record,
+other documents, lineage, and a footprint.
+
+## Descriptions and comparisons
+
+**More → Write Legal Description** writes metes and bounds for the polygon
+selected in any layer: a fabric parcel, the county's parcels, or a sketch.
+
+- Choose the coordinate system to measure in, the point of beginning (the most
+  northwesterly corner, or one you click), and the direction.
+- An optional commencement tie starts from a point you click, such as a section
+  corner.
+- True curves are written with radius, central angle, arc, and chord, tangent
+  or non-tangent. Curves that were densified into many vertices are recognized
+  again. Near-straight vertices are joined. Holes become LESS AND EXCEPT parts.
+  `{str}` in the opening line fills in section, township, and range.
+- A self-check reads the boundary calls back from the point of beginning (the
+  commencement tie is left out), closes them, and reports the farthest written
+  point from the polygon. More than about 0.1 foot is marked not good. If the
+  record has a ground-to-grid scale other than 1, the check says so. The
+  written distances stay the record distances.
+
+**More → Compare with Existing Parcels** pairs fabric parcels (selected, in
+the view, or all) with another parcel layer, by number or by overlap. It lists
+area difference, the largest offset, shift, and overlap. **Show Differences on
+Map** adds the slivers as a scratch layer.
+
+**Traverse → Compare to Selected Polygon** shows how a traverse fits a polygon
+before you create anything.
+
+## Least-squares adjustment
+
+**More → Least-Squares Adjustment** treats each line's record bearing and
+distance (a curve by its chord) as an observation between the points at its ends.
+
+- **Consistency check** holds one point and lets the rest float, so record
+  dimensions that disagree with their neighbors stand out (a normalized residual
+  over 3).
+- **Weighted adjustment** holds fixed control (`AdjustmentConstraint` set to XY
+  constrained, or **Mark Selected Points as Control**) and weighted control
+  (XY weighted, with `QPF_StdDevXY`). A measured dimension weighs twice a record
+  one. Computed and estimated dimensions weigh much less.
+- Results show the standard error of unit weight, a chi-square test, and the
+  worst residuals. Double-click to zoom. **Show Results on Map** draws line
+  residuals (red where they disagree), point movements, and error ellipses.
+- **Apply to Fabric** moves the points, reshapes their lines (curves keep their
+  shape), and rebuilds the parcels. COGO dimensions are not changed.
+
+The solver is included. A network of thousands of points may be slow.
+
+## Import, export, and the tax roll
+
+**More → Import / Export** stays open. A progress bar names the layer and how
+far the copy has got.
+
+**Parcel layer.** A shapefile, a GeoPackage, or a polygon layer already on the
+map, for an office that was not keeping a fabric.
+
+- **Parcels.** Each parcel id becomes its own record. Type a book and page when
+  you have them. Leave both blank when you don't. Map a recorded-date field if
+  you have one. Do not map a last-edited date, or Parcel History will show
+  parcels from their last edit. **Build split history** links each suffix to the
+  lower number it was cut from, when the shape fits a notch in that parcel, or
+  else to parent `000`. A number cannot prove a split, so these are marked
+  **Inferred split** and left out of the tax-roll change list. An import never
+  retires anything. A parcel with no number, or an all-zero number such as
+  `00-00-00-00000-000`, shares one record named "Existing parcels". **Use the
+  active record** files the whole layer under one record instead. A text field
+  keeps leading zeros. `CalculatedArea` is the polygon area in square feet.
+  Build later replaces that with the area from COGO. Boundary lines and corner
+  points are traced afterwards. A line between two parcels is stored once.
+  Several polygons with the same number become one parcel, and true curves stay
+  curves where the database allows them. The same outline is imported once. A
+  condo on that outline is **Stacked Unit**.
+- **Lots, Blocks, and Subdivisions.** These are reference layers, not the tax
+  parcels. A lot drawn with Subdivide Block stays in Parcels. Importing any of
+  them, in any order, fills each current parcel's empty subdivision, block, and
+  lot. A lot goes to the parcel with its number, or else to the parcel it lies
+  in. Several lots read `1-3,5`. Where lots overlap, the one that fits the
+  parcel best counts.
+- You can also map created-by and last-edited-by. A blank source user stays
+  blank. A shared corner keeps the first parcel's names.
+- **Sync** is for running the county's parcel layer and this fabric side by
+  side. It retires a current parcel whose number has left the source, imports
+  one that is new, and reports one whose outline moved so you can split, merge,
+  or resurvey it yourself. It previews the counts first. A parcel left retired
+  by an edit that failed is restored when the source still has it unchanged.
+
+**Create Missing Lines and Points** (on the More menu) traces lines and corners
+for parcels already in the fabric that do not have them yet. The progress line
+reads how many parcels are done and how many are left.
+
+**ArcGIS Pro fabric.** A file geodatabase or GeoPackage export: `Records`,
+`Points`, `Connections`, each parcel type, and that type's lines. Values copy
+by field name, including GlobalIDs and record links. Each Pro type lands in
+`Parcels` and `Parcel_Lines` with its `ParcelType`. Z and M are dropped.
+Import into an empty fabric.
+
+**LandXML.** Parcels from Civil 3D, Carlson, Trimble Business Center, and
+similar. Shared lines are added once and built under the active record. Names
+and areas come across. Coordinates must already be in the fabric's coordinate
+system. The file is read as data. A DTD or an entity in the XML is refused.
+
+**DXF export.** Current lines, connections, points, and parcels, with symbols
+and labels, for the whole fabric or the current view.
+
+**Tax roll.** Current parcels go to `F_county_mmddyyyy_parcels.shp` in the
+fabric's coordinate system, with `PARCELNO`, `ACRES`, `TYPE`, `SUBDIV`,
+`BLOCK`, and `LOT`. Curves become straight segments. A CSV lists lineage since
+a date you pick: date, operation, parent number, child number, book, page, and
+child acres. Inferred splits are left out of that list. The file date is only
+the name of the shapefile.
+
+On a Florida strap the parcel number and the tax-roll id are the same text
+(`02-5S-17-09063-000`). Parcel ID on the parcel is the piece without section,
+township, and range (`09063-000`). The split is the suffix.
+
+## House numbers
+
+**More → Address Lots (NENA)** asks the NENA Addressing and RCL Tools plugin
+for a house number for each selected lot, using that plugin's ranging, parity,
+and spacing, the nearest centerline, and a point inside the lot. Review the
+list, untick or edit a number, then **Write Addresses**. The numbers are added
+to the NENA address layer's edits for you to save. That plugin must be
+installed, with its centerline and address layers chosen.
+
+## Several editors, and a fabric that only grows
+
+**Fabric Settings → Multi-user** installs database rules on PostgreSQL, SQL
+Server, or GeoPackage. Once a feature is retired, `RetiredByRecord` cannot be
+cleared, and fabric features cannot be deleted. Split, Divide, Merge, and
+Subdivide read the parcel again before retiring it, so two editors cannot split
+the same one. Installing the rules needs a login that may create them.
+
+**Fabric Settings → Maintenance** is for a database that keeps every retired
+row. **Create Indexes** indexes the fields that current-parcel queries filter
+and join on. Opening a fabric already adds a spatial index on Parcels and on
+Parcel Lines. **Update Statistics** and **Reclaim Space** are the other two
+buttons.
+
+Saving a merge, split, or build on SQL Server or PostgreSQL runs in one database
+transaction. If the new parcel cannot be written, the parents are not left
+retired with nothing in their place.
+
+## Read Deed (AI)
+
+**Traverse → Read Deed (AI)** is optional. Deterministic paste and typing need
+no model.
+
+1. **Read Document.** Each page of a PDF, PNG, JPG, or TIF is rendered and read
+   by a vision model. Text already inside a PDF is not used. The default local
+   model is [Ollama](https://ollama.com) `deepseek-ocr` (`ollama pull deepseek-ocr`).
+   `qwen2.5vl` and `gemma4` also work. You can edit the transcript.
+2. **Find Description.** The legal description is taken from "Commence" or
+   "Begin at" through the last "Point of Beginning". **Ask AI to Find It** is
+   the fallback.
+3. **Extract Calls.** The COGO parser reads the calls first. **Ask AI About
+   Unread Calls** sends only the clauses the parser could not read. The model
+   must quote the deed. An answer is rejected when the quote is not in the deed
+   or the numbers are not in the quote. Calls read by the model are shown in
+   orange.
+4. Closure and area update as the calls come in. Nothing is loaded into Traverse
+   until you tick that you checked every call against the deed. The deed can be
+   attached to the active record.
 
 PDF pages are rendered with Qt's PDF module, GDAL's PDF driver, or Poppler's
 `pdftoppm`, whichever this QGIS has.
 
-Open **Fabric Settings > AI Services**, or **AI Settings...** in Read Deed, to
-select Ollama, OpenAI, LM Studio, or a custom OpenAI-compatible service. Each
-service remembers its API base URL, page-reading model and description/call
-model. Use **Find Models / Test Connection**, or type model IDs directly. The
-page-reading model must support images. Custom services must implement
-`GET /models` (optional if you type model IDs) and `POST /chat/completions`
-under the base URL, with OpenAI text/image message formats. See the
-[OpenAI API reference](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
-and [LM Studio compatibility documentation](https://lmstudio.ai/docs/developer/openai-compat).
+**Fabric Settings → AI Services**, or **AI Settings** inside Read Deed, selects
+Ollama, OpenAI, LM Studio, or a custom OpenAI-compatible server. Each service
+remembers its base URL, the model that reads pages, and the model that reads
+descriptions and calls. The page-reading model must accept images. A custom
+server must implement `POST /chat/completions` in the OpenAI chat format.
+`GET /models` is optional if you type the model ids.
 
-API keys use QGIS's encrypted Authentication Manager: create/select a **Basic**
-configuration with Username `api-key` and the API key in Password. Keys are sent
-as Bearer tokens; the username is not sent. The plugin stores only the credential
-ID and service preferences in your QGIS profile, never in the shared fabric.
-Switching services retains each service's configuration; Cancel discards edits.
+API keys use QGIS's encrypted Authentication Manager. Create a **Basic**
+configuration with username `api-key` and the key as the password. The key is
+sent as a Bearer token. The username is not sent. The plugin stores the
+credential id in your QGIS profile, not in the fabric.
 
-Hosted AI requests send deed text or page images to the configured service and
-may incur charges. The selected endpoint is shown in Read Deed. Opening the
-dialog makes no hosted API request. Reading a deed file sends its page images
-to the vision model. Deterministic parsing and manual entry need no AI key.
-Quote/number checks and the review checkbox apply to every service. HTTPS is
-required outside loopback; proxies and redirects are disabled.
+A hosted service receives the page images or the deed text and may charge for
+them. Opening the dialog does not call the service. The address you are about
+to use is shown in Read Deed. HTTPS is required except on loopback. Proxies and
+redirects are off.
 
-The Ollama URL must use `localhost`, `127.0.0.1`, or `::1`; HTTP proxies and
-redirects are disabled, and cloud-tagged models are rejected. For server-wide
-local-only operation, Ollama also supports `OLLAMA_NO_CLOUD=1` (restart Ollama
-after setting it; see the [Ollama FAQ](https://docs.ollama.com/faq)).
-
-## Least-squares adjustment (Phase 3)
-
-**Least-Squares Adjustment** treats each fabric line's record bearing and distance
-(curves by their chord) as observations between the points at its ends.
-
-- **Consistency check** – no control: one point is held and the rest float, so record
-  dimensions that disagree with their neighbours stand out (normalized residual over 3).
-- **Weighted adjustment** – fixed control (`AdjustmentConstraint` = XY constrained, or
-  **Mark Selected Points as Control**) and weighted control (XY weighted, with
-  `QPF_StdDevXY`). Measured dimensions weigh twice a record one; computed and estimated
-  ones much less.
-- Results: standard error of unit weight and a chi-square test, the worst residuals
-  (double-click to zoom), and **Show Results on Map** – line residuals (red = disagree),
-  point movements and error ellipses (drawn enlarged).
-- **Apply to Fabric** moves the points, reshapes their lines (curves keep their shape)
-  and rebuilds the parcels. COGO dimensions are never changed.
-
-The solver is built in (numpy). DynAdjust isn't wired in yet; very large networks
-(thousands of points) may be slow.
-
-## Subdivision, addressing and data exchange (0.8.0)
-
-**Subdivide Block** lays out lots on one selected block parcel:
-
-- **Frontage runs** – type the street bearing or **Pick Frontage Line**; lot lines run
-  square to it.
-- **Lots N ft wide** (the leftover is the last lot) or **N lots of equal frontage**;
-  **Lots on both sides** splits the block front-to-back first (double-loaded block);
-  **Start from the other end** flips where the first lot starts.
-- **Zoning** – minimum area and frontage; Preview lists every lot's acres and frontage
-  and flags the ones that fail. Apply cuts the block under the active record
-  (operation "Subdivide"), with lineage, like Divide, and stores the subdivision
-  name, block, lot (from the number you set, northwest to southeast) and each lot's
-  width and depth. Parcel labels show the lot and that width x depth, and the
-  acreage when the polygon is over 1 acre.
-
-**Address Lots (NENA)** asks the *NENA Addressing and RCL Tools* plugin for each selected
-lot's house number (its own ranging, parity and spacing; nearest centerline, a point
-inside the lot as the rooftop). Review and untick or edit numbers, then **Write
-Addresses** adds them to the NENA address layer's edits for you to save. Needs that
-plugin installed with its centerline and address layers chosen; otherwise the window
-says so.
-
-**Import / Export...**
-
-The window stays open. A progress bar names the layer and how many features have been copied.
-
-- **Parcel layer** – a shapefile, GeoPackage, or polygon layer already on the map, for an
-  office that was not keeping a fabric. Choose what to import:
-  - **Parcels** – each parcel id becomes its own record. The record name and parcel id
-    are that number. Type a book and page when you have them; leave both blank when you
-    don't. The same book and page is written on each new record. Map a date field onto the recorded
-    date. **Build split history** uses the parcel number on that page (separator, digit
-    count, and parent suffix; also under Fabric Settings > Parcel numbers). The default
-    links each split to the lower number it was cut out of, when its shape fills a notch in
-    that parcel, or else to parent `000`. With neither, it is left without a parent. A number can't prove a split, so these
-    show as **Inferred split** and are left out of the tax-roll change list. Every parcel
-    comes in current: an import never retires anything. Map the recorded date, not a
-    last-edited date, or Parcel History shows parcels from their last edit. A parcel
-    with no number, or an all-zero one such as `00-00-00-00000-000`, shares one record named "Existing parcels". Or tick **Use the active
-    record** to file the whole layer under one record. A text field keeps leading zeros.
-    A strap still fills section, township and range. Any other id is stored as typed.
-    `CalculatedArea` is the area of the polygon in square feet (Build replaces it with the area
-    by COGO). Boundary lines and corner points are traced from each parcel afterwards, shared
-    between adjoining parcels instead of duplicated, so Build, Merge and Split have something
-    to work with (a shared side already has a line, so only new sides get one). A parcel that is several polygons keeps
-    those polygons, also when the layer has one feature per polygon with the same number,
-    and true curves stay curves. A GeoPackage that still stores one
-    polygon per parcel is switched so they fit, and a backup of the file is saved first.
-    The same outline is imported once; a condo or common area on that outline is
-    **More → Stacked Unit**.
-  - **Lots** – lot polygons go in the Lots table (lot, subdivision, block, and the tax
-    parcel number). Tax parcels stay in Parcels. A lot drawn with Subdivide Block stays
-    in Parcels.
-  - **Blocks** – subdivision block polygons go in the Blocks table (block and subdivision).
-    Tax parcels stay in Parcels. A lot drawn with Subdivide Block stays in Parcels.
-  - **Subdivisions** – subdivision polygons go in the Subdivisions table.
-
-  Every one of these imports, in any order, fills each current parcel's empty
-  `Subdivision`, `Block` and `Lot`. A lot goes to the parcel with its parcel number, or else
-  to the parcel it lies in; several lots read `1-3,5`. Where lots overlap, such as a platted
-  lot inside a government lot, the one that fits the parcel best counts. A lot without a block takes the block
-  it lies in. The subdivision is the Subdivisions polygon holding most of the parcel, or else
-  the lot's. Values you typed are kept.
-
-  Later deeds are traversed on top of this map. A record can be filed with a parcel id
-  and no book or page. On a Florida strap the parcel number and the tax roll id are the
-  same text (`02-5S-17-09063-000`). Parcel ID on the parcel is the piece without
-  section-township-range (`09063-000`), and the split is the suffix.
-- **ArcGIS Pro fabric** – a File Geodatabase or GeoPackage export of a Pro fabric
-  (`Records`, `Points`, `Connections`, `<Type>` and `<Type>_Lines`). Values copy by
-  field name (GlobalIDs and record links kept); each Pro type lands in `Parcels` /
-  `Parcel_Lines` with its `ParcelType` (rename it in the table first if you like); Z/M
-  dropped; reprojected to the fabric's CRS. Import into an empty fabric.
-- **LandXML** – Parcels from Civil 3D, Carlson, TBC... Shared lines added once, built
-  under the active record, LandXML names and areas carried over. Coordinates must be in
-  the fabric's CRS.
-- **DXF export** – current lines, connections, points and parcels with symbols and labels,
-  whole fabric or the current view.
-- **Tax roll** – current parcels to `F_county_mmddyyyy_parcels.shp` in the fabric's
-  coordinate system, with `PARCELNO`, `ACRES`, `TYPE`, `SUBDIV`, `BLOCK` and `LOT`.
-  Curves become straight segments. A CSV lists lineage since a date you pick
-  (date, operation, parent number, child number, book, page, child acres).
-
-**Shared fabrics.** Fabric Settings → **Multi-user** installs database rules (PostgreSQL,
-SQL Server or GeoPackage triggers): once a feature is retired its `RetiredByRecord` can't
-change, and fabric features can't be deleted. Split, Divide, Merge and Subdivide also
-re-read the parcel from the database before retiring it, so two editors can't split the
-same parcel. Installing triggers needs a login that may create them.
-
-**Remove mistake** (Records panel) is the one way to actually delete. Select the record
-that was entered in error or used for a test. It removes what that record created and
-puts back what it retired, and only when no later record used that work. Otherwise it
-refuses, and the parcels stay in history. The scan in the document folder is left where
-it is. For a throwaway fabric, delete the GeoPackage file.
+The Ollama address must be `localhost`, `127.0.0.1`, or `::1`. Cloud-tagged
+models are refused. For a machine that should never call out, set
+`OLLAMA_NO_CLOUD=1` and restart Ollama. See the
+[Ollama FAQ](https://docs.ollama.com/faq).
 
 ## Tables
 
-| Table | Geometry | Notes |
+| Table | Geometry | What it holds |
 | --- | --- | --- |
-| `Records` | MultiPolygon | One per plat, deed or survey |
+| `Records` | MultiPolygon | One row per plat, deed, or survey, plus the footprint of what it created |
 | `Points` | Point | Parcel corners |
-| `Parcels` | MultiSurface (CurvePolygon in older fabrics) | All parcel types; `ParcelType`, `ParcelNumber` and its parts |
+| `Parcels` | MultiSurface, or MultiPolygon on SQL Server | Every parcel type. `ParcelType`, `ParcelNumber`, and its parts |
 | `Parcel_Lines` | CompoundCurve | Boundary lines with COGO dimensions and `ParcelType` |
-| `Connections` | CompoundCurve | Ties that carry COGO but bound no parcel |
-| `Parcel_Lineage` | none | Parent → child rows with the record and operation |
-| `QPF_Settings` | none | Parcel types, foot, tolerance, documents, numbering |
+| `Connections` | CompoundCurve | Ties that carry COGO and do not bound a parcel |
+| `Parcel_Lineage` | none | Parent, child, record, and operation |
+| `Parcel_Documents` | none | Extra deeds on a parcel, besides the record that created or retired it |
+| `Lots`, `Blocks`, `Subdivisions` | polygon | Reference layers from an import. Not the tax parcels |
+| `QPF_Settings` | none | Parcel types, foot definition, tolerance, documents, numbering |
 
-Features are retired (`RetiredByRecord`), never deleted, except **Remove mistake** on a
-record that nothing later used. Pro keeps one table per
-parcel type; here they share one, so an export to Pro splits on `ParcelType`.
-Plugin fields are `ParcelType`, `ParcelNumber`, `Section`, `Township`, `Range`,
-`ParcelID`, `ParcelSeq`, `SplitNo`, `ParentNumber`, `Book`, `Page` and the `QPF_` fields. **To verify against a fabric exported from Pro before 1.0:** the
-Records date and type field names and the coded values of `COGOType`,
-`StatedAreaUnit` and `AdjustmentConstraint`.
+Plugin fields added beside the Pro names are `ParcelType`, `ParcelNumber`,
+`Section`, `Township`, `Range`, `ParcelID`, `ParcelSeq`, `SplitNo`,
+`ParentNumber`, `Book`, `Page`, and the `QPF_` fields. Pro keeps one table per
+parcel type. This plugin uses one table, so an export back to Pro splits on
+`ParcelType`.
+
+Before you trust a round trip with a fabric exported from Pro before version 1,
+check the Records date and type field names, and the coded values of
+`COGOType`, `StatedAreaUnit`, and `AdjustmentConstraint`.
 
 ## Tests
 
-    python -m pytest tests          # COGO maths, no QGIS needed
+COGO math, with no QGIS:
 
-QGIS integration tests (Windows example):
+    python -m pytest tests
+
+QGIS tests on Windows:
 
     set QT_QPA_PLATFORM=offscreen
     "C:\Program Files\QGIS 4.2.3\bin\python-qgis.bat" -m unittest tests.test_qgis -v
 
-## Roadmap
+## Not in this version
 
-Before 1.0: verify field names and coded values against a real Pro export, export *to*
-Pro (split on `ParcelType`), DynAdjust for very large adjustments, and branch versioning
-style edit sessions for PostgreSQL.
+Export back to an ArcGIS Pro fabric, DynAdjust for very large networks, and
+branch-versioning edit sessions on PostgreSQL are still ahead of 1.0.
 
 ## License
 
 GPL-2.0-or-later. `core/wb_engine.py` and `core/wb_legal.py` are copied from
-COGO Workbench (same author, same licence).
+COGO Workbench, by the same author, under the same license.

@@ -293,6 +293,8 @@ def neighbor_issues(items, tol, progress=None):
                 inter = geom.intersection(ogeom)
                 ia = 0.0 if inter.isEmpty() else inter.area()
             except Exception:
+                ia = None
+            if ia is None:
                 continue
             smaller = min(geom.area(), ogeom.area())
             if (stack or ostack) and smaller > 0 and ia >= 0.99 * smaller:

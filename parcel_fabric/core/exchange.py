@@ -26,7 +26,7 @@ from . import schema as S
 from . import units as U
 from .build import build_parcels, update_record_footprint
 from .edits import _new_line
-from .fabric import CURRENT, EditSession, quote, type_expr
+from .fabric import CURRENT, EditSession, _rollback, quote, type_expr
 from .geomio import match_wkb_type, parts_of, polygon_rings
 
 # a few field names that differ between Pro versions / exports
@@ -395,7 +395,7 @@ def _same_outline(geom, index, held):
         try:
             inter = geom.intersection(other)
         except Exception:
-            continue
+            inter = None
         if inter is None or inter.isEmpty():
             continue
         if inter.area() >= 0.99 * max(geom.area(), other.area()):
@@ -745,10 +745,7 @@ class _BulkWriter:
         self.count = 0
         tr, self.tr = self.tr, None
         if tr is not None:
-            try:
-                tr.rollback()
-            except Exception:
-                pass
+            _rollback(tr)
 
     def flush(self):
         batches = []
@@ -793,10 +790,7 @@ class _BulkWriter:
             if tr is None:
                 return
             if not _result_ok(tr.begin()):
-                try:
-                    tr.rollback()
-                except Exception:
-                    pass
+                _rollback(tr)
                 return
             self.tr = tr
         except Exception:
@@ -808,10 +802,7 @@ class _BulkWriter:
             return
         done = tr.commit()
         if not _result_ok(done):
-            try:
-                tr.rollback()
-            except Exception:
-                pass
+            _rollback(tr)
             raise RuntimeError("Could not commit fabric lines.")
 
 

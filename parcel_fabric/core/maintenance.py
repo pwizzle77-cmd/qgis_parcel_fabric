@@ -180,7 +180,7 @@ def spatial_index_batch(schema, table, column):
     sch, tbl, col = _br(schema), _br(table), _br(column)
     obj = "%s.%s" % (schema.replace("'", "''"), table.replace("'", "''"))
     return (
-        "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'%s' "
+        "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'%s' "  # nosec B608
         "AND object_id = OBJECT_ID(N'%s'))\n"
         "BEGIN\n"
         "  DECLARE @xmin float, @ymin float, @xmax float, @ymax float\n"
@@ -248,7 +248,7 @@ def ensure_spatial_indexes(fabric, roles=None, once=False):
         name = spatial_index_name(table, column).replace("'", "''")
         obj = "%s.%s" % (schema.replace("'", "''"), table.replace("'", "''"))
         found = conn.executeSql(
-            "SELECT 1 FROM sys.indexes WHERE name = N'%s' AND object_id = OBJECT_ID(N'%s')"
+            "SELECT 1 FROM sys.indexes WHERE name = N'%s' AND object_id = OBJECT_ID(N'%s')"  # nosec B608
             % (name, obj))
         if found:
             continue

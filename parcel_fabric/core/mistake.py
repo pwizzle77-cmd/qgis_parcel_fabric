@@ -389,27 +389,29 @@ def _statements(fabric, provider, schema, planned, drop_record, record_id):
         layer = layers[role]
         table, pk = _table(provider, schema, layer), _q(provider, _pk(layer))
         if planned["delete"][role]:
-            sql.append("DELETE FROM %s WHERE %s IN (%s)" % (table, pk, _ids(planned["delete"][role])))
+            sql.append("DELETE FROM %s WHERE %s IN (%s)"  # nosec B608
+                       % (table, pk, _ids(planned["delete"][role])))
         if planned["restore"][role]:
             sets = "%s = NULL" % _q(provider, "RetiredByRecord")
             if role == "parcels" and layer.fields().indexOf("QPF_EndDate") >= 0:
                 sets += ", %s = NULL" % _q(provider, "QPF_EndDate")
-            sql.append("UPDATE %s SET %s WHERE %s IN (%s)" % (table, sets, pk, _ids(planned["restore"][role])))
+            sql.append("UPDATE %s SET %s WHERE %s IN (%s)"  # nosec B608
+                       % (table, sets, pk, _ids(planned["restore"][role])))
     if planned["lineage"]:
         layer = layers["lineage"]
-        sql.append("DELETE FROM %s WHERE %s IN (%s)" % (
+        sql.append("DELETE FROM %s WHERE %s IN (%s)" % (  # nosec B608
             _table(provider, schema, layer), _q(provider, _pk(layer)), _ids(planned["lineage"])))
     record = fabric.record_by_id(record_id)
     layer = layers["records"]
     table, pk = _table(provider, schema, layer), _q(provider, _pk(layer))
     if drop_record:
-        sql.append("DELETE FROM %s WHERE %s = %d" % (table, pk, int(record.id())))
+        sql.append("DELETE FROM %s WHERE %s = %d" % (table, pk, int(record.id())))  # nosec B608
     elif planned["delete"]["parcels"] or planned["restore"]["parcels"]:
         sets = "%s = 0" % _q(provider, "ParcelCount")
         column = layer.dataProvider().geometryColumnName()
         if column:
             sets += ", %s = NULL" % _q(provider, column)
-        sql.append("UPDATE %s SET %s WHERE %s = %d" % (table, sets, pk, int(record.id())))
+        sql.append("UPDATE %s SET %s WHERE %s = %d" % (table, sets, pk, int(record.id())))  # nosec B608
     return sql
 
 

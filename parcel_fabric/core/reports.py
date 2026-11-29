@@ -224,6 +224,23 @@ def _record_line(fabric, record_gid, verb):
     return "<p><b>%s by:</b> %s</p>" % (verb, " &middot; ".join(b for b in bits if b))
 
 
+def _other_documents(fabric, parcel):
+    """Deeds filed on this parcel besides the one that created it and the one that retired it."""
+    try:
+        from .parcel_documents import documents_for
+        ids = documents_for(fabric, parcel)
+    except Exception:
+        return ""
+    skip = set()
+    for key in ("CreatedByRecord", "RetiredByRecord"):
+        try:
+            if parcel[key]:
+                skip.add(parcel[key])
+        except KeyError:
+            pass
+    return "".join(_record_line(fabric, gid, "Also") for gid in ids if gid not in skip)
+
+
 def _lineage_summary(fabric, gid):
     """One level of lineage only; the Parcel Lineage tool has the full tree."""
     def side(field):
@@ -306,12 +323,13 @@ h1{font-size:22px;margin-bottom:2px} .sub{color:#666;margin-top:0}
 .wrap{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
 .col{flex:1;min-width:280px}</style></head><body>
 <h1>Parcel %s</h1><p class=sub>%s</p>%s
-<div class=wrap><div class=col>%s%s%s</div><div>%s</div></div>
+<div class=wrap><div class=col>%s%s%s%s</div><div>%s</div></div>
 <p class=m>Prepared %s. This is a summary for reference, not a legal survey document - see the
 full Parcel Lineage and Closure Report tools for the complete record.</p></body></html>""" % (
         html.escape(number), html.escape(number), subtitle, status_html,
         area_html, _record_line(fabric, p["CreatedByRecord"], "Created"),
-        _lineage_summary(fabric, parcel_gid), svg, datetime.date.today().isoformat())
+        _other_documents(fabric, p), _lineage_summary(fabric, parcel_gid), svg,
+        datetime.date.today().isoformat())
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(page)
     return number

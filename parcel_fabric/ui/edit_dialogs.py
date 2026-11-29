@@ -13,15 +13,16 @@ from qgis.gui import QgsRubberBand
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor, QCursor
 from qgis.PyQt.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout,
-    QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QRadioButton, QSpinBox, QVBoxLayout,
+    QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+    QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QRadioButton, QSpinBox,
+    QVBoxLayout,
 )
 
 from ..core import edits as E
 from ..core import units as U
 from .issues_dialog import IssuesDialog
-from .map_tools import DrawLineTool, PickLineTool
-from .record_dialog import RecordDialog
+from .map_tools import DrawLineTool, PickHistoricLineTool, PickLineTool
+from .record_dialog import DOC_FILTER, RecordDialog
 
 
 def records_of(fabric, features):
@@ -86,10 +87,90 @@ def new_record_for(widget, manager):
         manager.set_active_record(gid)
 
 
+class AttachDocumentDialog(QDialog):
+    """Book, page and a file. Enough to file the deed behind a split or merge."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Attach document")
+        self.setMinimumWidth(420)
+        self.doc_src = None
+        form = QFormLayout()
+        self.rtype = QComboBox()
+        from ..core import schema as S
+        self.rtype.addItems(S.RECORD_TYPES)
+        self.rtype.setCurrentText("Deed")
+        bp = QHBoxLayout()
+        self.book = QLineEdit()
+        self.page = QLineEdit()
+        self.book.setPlaceholderText("Book")
+        self.page.setPlaceholderText("Page")
+        bp.addWidget(self.book)
+        bp.addWidget(QLabel("Page"))
+        bp.addWidget(self.page)
+        row = QHBoxLayout()
+        self.doc = QLineEdit()
+        self.doc.setPlaceholderText("Scan or PDF")
+        browse = QPushButton("Browse...")
+        browse.clicked.connect(self._browse)
+        row.addWidget(self.doc, 1)
+        row.addWidget(browse)
+        form.addRow("Type", self.rtype)
+        form.addRow("Book", bp)
+        form.addRow("File", row)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        note = QLabel("Filed on the parcels this edit creates, as well as the record that "
+                      "already created them. If no record is active yet, this one is.")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def _browse(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Attach document", "", DOC_FILTER)
+        if path:
+            self.doc_src = path
+            self.doc.setText(path)
+
+    def _ok(self):
+        if not (self.book.text().strip() or self.page.text().strip() or self.doc_src):
+            QMessageBox.warning(self, "Attach document", "Enter a book and page, or choose a file.")
+            return
+        self.accept()
+
+    def values(self):
+        rtype = self.rtype.currentText().strip() or "Deed"
+        book, page = self.book.text().strip(), self.page.text().strip()
+        bits = [rtype, "Book %s" % book if book else "", "Page %s" % page if page else ""]
+        name = " ".join(p for p in bits if p)
+        if not name and self.doc_src:
+            import os
+            name = os.path.splitext(os.path.basename(self.doc_src))[0]
+        return {"name": name or "Document", "rtype": rtype, "book": book, "page": page,
+                "doc_src": self.doc_src}
+
+
+def _store_scan(fabric, gid, values):
+    """Copy the attached file into the document folder. Returns (path, hash)."""
+    src = values.get("doc_src")
+    root = fabric.settings.get("doc_root", "")
+    if not src or not root:
+        return src or "", None
+    from ..core import documents as D
+    folder = fabric.settings.get("doc_folder_pattern") or D.DEFAULT_FOLDER
+    pattern = fabric.settings.get("doc_name_pattern") or D.DEFAULT_NAME
+    tokens = D.record_values(values["name"], values["rtype"], values["book"], values["page"], None, gid)
+    return D.store(src, root, folder, pattern, tokens)
+
+
 class _EditWindow(QDialog):
     TITLE = ""
     HELP = ""
     LAYER = "parcels"         # which layer's selection the window uses
+    ATTACH = False            # Split and Merge file extra deeds on the parcels they create
 
     def __init__(self, iface, manager, parent=None):
         super().__init__(parent or iface.mainWindow())
@@ -122,6 +203,18 @@ class _EditWindow(QDialog):
         self.new_rec_btn.clicked.connect(self._new_record)
         rec_row.addWidget(self.new_rec_btn)
         self.lay.addLayout(rec_row)
+        self._extra_docs = []
+        if self.ATTACH:
+            doc_row = QHBoxLayout()
+            attach = QPushButton("Attach document...")
+            attach.setToolTip("File the deed for this split or merge (book, page, and a scan) "
+                              "on the parcels it creates. The active record stays the one that creates them.")
+            attach.clicked.connect(self._attach_document)
+            self._docs_lbl = QLabel("")
+            self._docs_lbl.setWordWrap(True)
+            doc_row.addWidget(attach)
+            doc_row.addWidget(self._docs_lbl, 1)
+            self.lay.addLayout(doc_row)
         self._watched = []
         fab = manager.active
         if fab is not None:
@@ -165,6 +258,51 @@ class _EditWindow(QDialog):
 
     def _new_record(self):
         new_record_for(self, self.manager)
+
+    def _attach_document(self):
+        fab = self.manager.active
+        if fab is None:
+            return
+        dlg = AttachDocumentDialog(self)
+        if not dlg.exec():
+            return
+        values = dlg.values()
+        try:
+            gid = fab.create_record(values["name"], values["rtype"], book=values["book"], page=values["page"])
+            if values["doc_src"]:
+                path, doc_hash = _store_scan(fab, gid, values)
+                fab.update_record(gid, doc_url=path, doc_hash=doc_hash)
+        except Exception as e:
+            QMessageBox.critical(self, "Attach document", str(e))
+            return
+        if not self.manager.active_record_id:
+            self.manager.set_active_record(gid)
+        else:
+            self._extra_docs.append(gid)
+            self._show_extra_docs()
+
+    def _show_extra_docs(self):
+        fab = self.manager.active
+        names = []
+        for gid in self._extra_docs:
+            rec = fab.record_by_id(gid) if fab is not None else None
+            names.append((rec["Name"] if rec is not None else None) or gid)
+        self._docs_lbl.setText("Also on the new parcels: %s" % "; ".join(names))
+
+    def _remember_documents(self, fab, parents, res):
+        """Link deeds filed in this window onto the parcels the edit just wrote."""
+        if not self._extra_docs or res is None:
+            return
+        from ..core import parcel_documents as PD
+        kids = E._by_gid(fab, res.child_ids)
+        for gid in self._extra_docs:
+            try:
+                PD.carry(fab, parents, kids, gid)
+            except Exception as e:
+                res.messages.append("saved, but a document was not linked: %s" % e)
+        self._extra_docs = []
+        if hasattr(self, "_docs_lbl"):
+            self._docs_lbl.setText("")
 
     def _rec_changed(self, *_):
         rec = self.manager.active_record()
@@ -246,18 +384,29 @@ def _remainder_choice(lay):
 # --------------------------------------------------------------------------
 class SplitWindow(_EditWindow):
     TITLE = "Split Parcel"
-    HELP = "Select ONE parcel, click Draw Cut Line and draw across it (right-click to finish)."
+    HELP = "Select ONE parcel, then draw a cut or click the old sides of a merged parcel."
+    ATTACH = True
 
     def __init__(self, iface, manager, parent=None):
         super().__init__(iface, manager, parent)
         self.cut = None
+        self._hist = []
         self.tool = DrawLineTool(self.canvas, lambda: self.manager.active, self._target_geometry)
         self.tool.finished.connect(self._drawn)
+        self.hist_tool = PickHistoricLineTool(
+            self.canvas, lambda: self.manager.active, self._target_geometry)
+        self.hist_tool.picked.connect(self._historic_picked)
         row = QHBoxLayout()
         draw = QPushButton("Draw Cut Line")
         draw.clicked.connect(lambda: self.canvas.setMapTool(self.tool))
+        historic = QPushButton("Use historic lines")
+        historic.setToolTip("Click each old side of a merged parcel. They are joined into the one cut. "
+                            "Click a side again to drop it. Right-click to stop picking.")
+        historic.clicked.connect(lambda: self.canvas.setMapTool(self.hist_tool))
         self.cut_lbl = QLabel("No cut line yet.")
+        self.cut_lbl.setWordWrap(True)
         row.addWidget(draw)
+        row.addWidget(historic)
         row.addWidget(self.cut_lbl, 1)
         self.lay.addLayout(row)
         tip = QLabel("Select the parcel FIRST, then Draw Cut Line: both ends of the line must land on "
@@ -270,6 +419,9 @@ class SplitWindow(_EditWindow):
                      "on the other.\n\n"
                      "Where the line crosses a boundary line, that line is split in two (the old one is "
                      "retired). Points along it become corners.\n\n"
+                     "A parcel that was merged still has its old sides (they are retired, so the map "
+                     "hides them). Use historic lines and click those sides. They are joined into the "
+                     "one cut, and a side that already lies on the outside line is not drawn again.\n\n"
                      "To split by a deed's calls instead, enter or paste them in Traverse, select the "
                      "parent parcel, and press Split Selected Parcel there.")
         tip.setWordWrap(True)
@@ -283,28 +435,60 @@ class SplitWindow(_EditWindow):
         return sel[0].geometry() if len(sel) == 1 else None
 
     def _drawn(self, pts):
+        self._hist = []
         self.cut = QgsGeometry.fromPolylineXY(pts)
         self.show_line([self.cut])
         length = self.cut.length()
         self.cut_lbl.setText("Cut line: %d point(s), %.2f ft." % (len(pts), length))
         self.iface.actionPan().trigger()
 
+    def _historic_picked(self, feat):
+        gid = feat["GlobalID"]
+        if any(g == gid for g, _geom in self._hist):
+            self._hist = [(g, geom) for g, geom in self._hist if g != gid]
+        else:
+            self._hist.append((gid, QgsGeometry(feat.geometry())))
+        self.cut = None
+        self._show_historic()
+
+    def _show_historic(self):
+        if not self._hist:
+            self.cut_lbl.setText("No old lines picked.")
+            self.band.reset(Qgis.GeometryType.Line)
+            return
+        fab = self.manager.active
+        geoms = [geom for _gid, geom in self._hist]
+        try:
+            joined = E.join_lines(geoms, fab.tolerance if fab is not None else 0.01)
+        except E.EditError as e:
+            self.show_line(geoms)
+            self.cut_lbl.setText("%d old line(s). %s" % (len(self._hist), e))
+            return
+        self.show_line([joined])
+        self.cut_lbl.setText("%d old line(s), joined into one cut." % len(self._hist))
+
     def apply(self, fab, record):
         sel = self.selected()
         if len(sel) != 1:
             raise E.EditError("Select exactly one parcel to split.")
-        if self.cut is None:
-            raise E.EditError("Draw the cut line first.")
-        res = E.cut_parcel(fab, sel[0], [self.cut], record, "Split", self.keep.isChecked())
+        if self._hist:
+            geoms = [E.join_lines([geom for _gid, geom in self._hist], fab.tolerance)]
+        elif self.cut is not None:
+            geoms = [self.cut]
+        else:
+            raise E.EditError("Draw the cut line, or use historic lines and click the old sides.")
+        res = E.cut_parcel(fab, sel[0], geoms, record, "Split", self.keep.isChecked())
+        self._remember_documents(fab, sel, res)
         return res
 
     def after_apply(self, res=None):
         self.cut = None
+        self._hist = []
         self.cut_lbl.setText("No cut line yet.")
 
     def release_tools(self):
-        if self.canvas.mapTool() is self.tool:
-            self.canvas.unsetMapTool(self.tool)
+        if self.canvas.mapTool() in (self.tool, self.hist_tool):
+            self.canvas.unsetMapTool(self.canvas.mapTool())
         self.tool.cleanup()
 
 
@@ -445,6 +629,7 @@ class DivideWindow(_EditWindow):
 class MergeWindow(_EditWindow):
     TITLE = "Merge Parcels"
     HELP = "Select two or more parcels of the same type."
+    ATTACH = True
 
     def __init__(self, iface, manager, parent=None):
         super().__init__(iface, manager, parent)
@@ -475,7 +660,10 @@ class MergeWindow(_EditWindow):
                 self.number.addItem("Keep %s" % f["ParcelNumber"], str(f["ParcelNumber"]))
 
     def apply(self, fab, record):
-        return E.merge_parcels(fab, self.selected(), record, self.number.currentData(), self.apart.isChecked())
+        sel = self.selected()
+        res = E.merge_parcels(fab, sel, record, self.number.currentData(), self.apart.isChecked())
+        self._remember_documents(fab, sel, res)
+        return res
 
     def after_apply(self, res=None):
         if res is None or res.issues:

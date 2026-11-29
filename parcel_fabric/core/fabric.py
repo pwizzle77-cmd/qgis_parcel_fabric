@@ -54,8 +54,8 @@ _CURVE_FORM = {DIR_CHORD: "Chord", DIR_RADIAL: "Radial", DIR_TANGENT: "Tangent",
 LAYER_LABELS = {S.ROLE_RECORDS: "Records", S.ROLE_POINTS: "Points",
                 S.ROLE_CONNECTIONS: "Connections", S.ROLE_PARCELS: "Parcels",
                 S.ROLE_LINES: "Parcel Lines", S.ROLE_SETTINGS: "Fabric settings",
-                S.ROLE_LINEAGE: "Parcel Lineage", S.ROLE_LOTS: "Lots",
-                S.ROLE_BLOCKS: "Blocks", S.ROLE_SUBDIVISIONS: "Subdivisions"}
+                S.ROLE_LINEAGE: "Parcel Lineage", S.ROLE_DOCUMENTS: "Parcel Documents",
+                S.ROLE_LOTS: "Lots", S.ROLE_BLOCKS: "Blocks", S.ROLE_SUBDIVISIONS: "Subdivisions"}
 
 # record dialog key -> Records field
 RECORD_MAP = {"name": "Name", "rtype": "RecordType", "date": "RecordedDate", "book": "Book",
@@ -102,6 +102,24 @@ def _stamp_schema_version(settings_layer, settings):
                                  "Parcel Fabric", Qgis.MessageLevel.Warning)
 
 
+def _record_editor(records):
+    """The record dropdown shows the current name and loads the full list when opened.
+
+    ValueRelation refills every Records row each time a parcel form opens.
+    """
+    try:
+        from ..ui.record_widget import register_record_widget
+        if register_record_widget():
+            return QgsEditorWidgetSetup("ParcelFabricRecord", {"Layer": records.id()})
+    except Exception as e:
+        from qgis.core import QgsMessageLog
+        QgsMessageLog.logMessage("Record list will load in full: %s" % e,
+                                 "Parcel Fabric", Qgis.MessageLevel.Warning)
+    return QgsEditorWidgetSetup("ValueRelation", {
+        "Layer": records.id(), "Key": "GlobalID", "Value": "Name",
+        "AllowNull": True, "OrderByValue": True})
+
+
 class Fabric:
     """Holds the layers of one fabric and the editing helpers."""
 
@@ -139,10 +157,10 @@ class Fabric:
         multipart = provider in S.MULTIPART_PROVIDERS
         if provider == "mssql":
             S.mssql_parcels_multipolygon(conn, schema, S.table_name(prefix, S.ROLE_PARCELS))
-        for role in (S.ROLE_LINEAGE, S.ROLE_LOTS, S.ROLE_BLOCKS, S.ROLE_SUBDIVISIONS):
+        for role in (S.ROLE_LINEAGE, S.ROLE_DOCUMENTS, S.ROLE_LOTS, S.ROLE_BLOCKS, S.ROLE_SUBDIVISIONS):
             S.ensure_table(conn, schema, prefix, role, crs, multipart)
         for role in (S.ROLE_RECORDS, S.ROLE_POINTS, S.ROLE_CONNECTIONS, S.ROLE_PARCELS, S.ROLE_LINES,
-                     S.ROLE_LINEAGE, S.ROLE_LOTS, S.ROLE_BLOCKS, S.ROLE_SUBDIVISIONS):
+                     S.ROLE_LINEAGE, S.ROLE_DOCUMENTS, S.ROLE_LOTS, S.ROLE_BLOCKS, S.ROLE_SUBDIVISIONS):
             lyr = S.load_table(conn, provider, schema, S.table_name(prefix, role), LAYER_LABELS[role])
             if role == S.ROLE_PARCELS:
                 S.migrate_parcel_id(lyr)
@@ -180,7 +198,7 @@ class Fabric:
                 settings.setdefault(k, v)
             fab = cls(fid, settings, layers)
             fab._sql_server_multipolygon()
-            for role in (S.ROLE_LOTS, S.ROLE_BLOCKS, S.ROLE_SUBDIVISIONS):
+            for role in (S.ROLE_LOTS, S.ROLE_BLOCKS, S.ROLE_SUBDIVISIONS, S.ROLE_DOCUMENTS):
                 if layers.get(role) is None:
                     try:
                         fab._open_role(role)
@@ -323,6 +341,11 @@ class Fabric:
         """Parcel_Lineage table; opened next to Parcels when the project lacks it."""
         return self._open_role(S.ROLE_LINEAGE)
 
+    @property
+    def documents(self):
+        """Parcel_Documents rows: every record filed on a parcel, not only the one that created it."""
+        return self._open_role(S.ROLE_DOCUMENTS)
+
     def _open_role(self, role):
         """Open a table a newer plugin added, and show it in this fabric's group."""
         lyr = self.layers.get(role)
@@ -338,7 +361,7 @@ class Fabric:
             group = project.layerTreeRoot().findGroup(self.name)
             if group is not None:
                 node = group.addLayer(lyr)
-                if role == S.ROLE_LINEAGE:
+                if role in (S.ROLE_LINEAGE, S.ROLE_DOCUMENTS):
                     node.setItemVisibilityChecked(False)
                 elif role in (S.ROLE_LOTS, S.ROLE_BLOCKS, S.ROLE_SUBDIVISIONS):
                     from . import styles
@@ -429,7 +452,7 @@ class Fabric:
             project.addMapLayer(lyr, False)
             group.addLayer(lyr)
             styles.apply(lyr, self.parcel_types)
-        for role in (S.ROLE_LINEAGE, S.ROLE_SETTINGS):
+        for role in (S.ROLE_LINEAGE, S.ROLE_DOCUMENTS, S.ROLE_SETTINGS):
             tbl = self.layers.get(role)
             if tbl is None:
                 continue
@@ -481,9 +504,7 @@ class Fabric:
                 added = names
         guid_default = QgsDefaultValue("upper(uuid())")
         rec_default = QgsDefaultValue("@%s" % ACTIVE_RECORD_VAR)
-        rec_rel = QgsEditorWidgetSetup("ValueRelation", {
-            "Layer": self.records.id(), "Key": "GlobalID", "Value": "Name",
-            "AllowNull": True, "OrderByValue": True})
+        rec_rel = _record_editor(self.records)
 
         def vmap(d):
             return QgsEditorWidgetSetup("ValueMap", {"map": [{v: k} for k, v in d.items()]})

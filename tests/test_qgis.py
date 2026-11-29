@@ -68,7 +68,57 @@ class FabricTests(_Base):
             self.assertIn(n, self.fab.parcels.fields().names())
         self.assertIn("Book", self.fab.records.fields().names())
         self.assertEqual(self.fab.parcels.name(), "Parcels")
+        self.assertEqual(self.fab.documents.name(), "Parcel Documents")
+        self.assertIn("RecordID", self.fab.documents.fields().names())
         self.assertEqual(len(Fabric.from_project()), 1)
+        setup = self.fab.parcels.editorWidgetSetup(self.fab.parcels.fields().indexOf("CreatedByRecord"))
+        self.assertEqual(setup.type(), "ParcelFabricRecord")
+
+    def test_a_parcel_keeps_more_than_one_document(self):
+        from parcel_fabric.core import parcel_documents as PD
+        other = self.fab.create_record("OR 12 40", "Deed")
+        parent = {"GlobalID": "P1", "CreatedByRecord": self.rec, "RetiredByRecord": None}
+        child = {"GlobalID": "C1", "CreatedByRecord": other, "RetiredByRecord": None}
+        self.assertEqual(PD.carry(self.fab, [parent], [child], other), 4)
+        self.assertEqual(PD.carry(self.fab, [parent], [child], other), 0)
+        self.assertEqual(set(PD.documents_for(self.fab, child)), {self.rec, other})
+
+    def test_record_dropdown_shows_the_current_name_until_it_is_opened(self):
+        from qgis.PyQt.QtWidgets import QWidget
+        from qgis.gui import QgsGui
+        from parcel_fabric.ui.record_widget import RecordCombo
+        self.fab.create_record("OR 2 2", "Deed")
+        box = RecordCombo(self.fab.records)
+        box.show_current(self.rec, "PB 1 PG 1")
+        self.assertEqual(box.count(), 1)
+        self.assertFalse(box.loaded)
+        box.showPopup()
+        self.assertTrue(box.loaded)
+        self.assertGreaterEqual(box.count(), 3)   # (none) plus the two records
+        parent = QWidget()
+        idx = self.fab.parcels.fields().indexOf("CreatedByRecord")
+        factory = QgsGui.editorWidgetRegistry().factory("ParcelFabricRecord")
+        wrap = factory.create(self.fab.parcels, idx, None, parent)
+        wrap.setValue(self.rec)
+        self.assertEqual(wrap.value(), self.rec)
+        self.assertFalse(wrap.widget().loaded)
+        self.assertEqual(factory.configWidget(self.fab.parcels, idx, parent).config(), {})
+
+    def test_opening_a_fabric_indexes_lines_as_well_as_parcels(self):
+        from unittest.mock import patch
+        from parcel_fabric.core.manager import OPEN_INDEX_ROLES, _parcel_spatial_index
+        with patch("parcel_fabric.core.maintenance.ensure_spatial_indexes", return_value=0) as fn:
+            _parcel_spatial_index(self.fab)
+        self.assertIn("lines", fn.call_args[0][1])
+        self.assertIn("parcels", fn.call_args[0][1])
+        self.assertEqual(fn.call_args[0][1], OPEN_INDEX_ROLES)
+
+    def test_next_step_follows_the_record(self):
+        from parcel_fabric.ui.records_dock import next_step_text
+        self.assertIn("file a record", next_step_text(None))
+        self.assertIn("Traverse or Split", next_step_text({"ParcelCount": 0}))
+        self.assertIn("Assign Parcel Numbers", next_step_text({"ParcelCount": 2}))
+        self.assertEqual(next_step_text({"ParcelCount": 0}, short=True), "Next: Traverse or Split")
 
     def test_preview_traverse_discards_lines_points_and_parcel(self):
         from parcel_fabric.core.fabric import EditSession

@@ -634,6 +634,45 @@ class OfficeTests(_Base):
         areas = sorted(round(f.geometry().area()) for f in current)
         self.assertEqual(areas, [4500, 35500])
 
+    def test_historic_lines_of_a_merged_parcel_join_into_the_cut(self):
+        # The mapper clicks the retired sides. join_lines makes the one cut.
+        from qgis.PyQt.QtCore import QVariant
+        from qgis.core import QgsField
+        from parcel_fabric.core import parcel_documents as PD
+        lyr = QgsVectorLayer("Polygon?crs=epsg:2238", "county", "memory")
+        lyr.dataProvider().addAttributes([QgsField("PIN", QVariant.String)])
+        lyr.updateFields()
+
+        def feat(geom, pin):
+            f = QgsFeature(lyr.fields())
+            f.setGeometry(geom)
+            f.setAttribute("PIN", pin)
+            return f
+
+        lyr.dataProvider().addFeatures([
+            feat(box(X0, Y0, X0 + 200, Y0 + 200), "OUT"),
+            feat(box(X0, Y0 + 40, X0 + 90, Y0 + 90), "IN"),
+        ])
+        filed = self.fab.create_record("Existing parcels", "Existing")
+        X.import_parcel_layer(self.fab, lyr, "Tax", filed, "PIN")
+        parents = list(self.fab.parcels.getFeatures())
+        E.merge_parcels(self.fab, parents, self.rec)
+        merged = next(self.fab.parcels.getFeatures(
+            QgsFeatureRequest().setFilterExpression('"RetiredByRecord" IS NULL')))
+        old = E.historic_lines_in(self.fab, merged.geometry())
+        self.assertGreaterEqual(len(old), 3)
+        joined = E.join_lines([f.geometry() for f in old], self.fab.tolerance)
+        res = E.cut_parcel(self.fab, merged, [joined], self.rec)
+        current = list(self.fab.parcels.getFeatures(
+            QgsFeatureRequest().setFilterExpression('"RetiredByRecord" IS NULL')))
+        self.assertEqual(len(current), 2, [i.message for i in res.issues])
+        areas = sorted(round(f.geometry().area()) for f in current)
+        self.assertEqual(areas, [4500, 35500])
+        for piece in current:
+            docs = set(PD.documents_for(self.fab, piece))
+            self.assertIn(filed, docs)
+            self.assertIn(self.rec, docs)
+
     def test_merge_reports_the_actual_gap_when_parcels_dont_touch(self):
         from qgis.PyQt.QtCore import QVariant
         from qgis.core import QgsField

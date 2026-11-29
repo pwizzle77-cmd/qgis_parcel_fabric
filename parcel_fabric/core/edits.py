@@ -41,6 +41,7 @@ class EditError(RuntimeError):
 @dataclass
 class EditResult:
     children: List[str] = field(default_factory=list)      # parcel numbers or names
+    child_ids: List[str] = field(default_factory=list)     # GlobalIDs of those new parcels
     lines_split: int = 0
     lines_added: int = 0
     lines_retired: int = 0
@@ -332,6 +333,136 @@ def clip_cuts(fabric, parcel_geom, cut_geoms):
     return out
 
 
+def line_points(geom):
+    """Vertices of a line, curves flattened. Empty when it is not a line."""
+    if geom is None or geom.isEmpty():
+        return []
+    line = geom.asPolyline()
+    if len(line) < 2:
+        try:
+            flat = QgsGeometry(geom.constGet().segmentize())
+            line = flat.asPolyline()
+        except Exception:
+            line = []
+    if len(line) < 2:
+        multi = geom.asMultiPolyline()
+        line = multi[0] if multi else []
+    if len(line) < 2:
+        return []
+    return [(p.x(), p.y()) for p in line]
+
+
+def join_lines(geoms, tol):
+    """One polyline through line geometries that meet end to end.
+
+    The old sides of a merged parcel are separate line features. Split wants
+    one cut. A side that already lies on the outer boundary is left for
+    clip_cuts to drop.
+    """
+    parts = []
+    for geom in geoms:
+        pts = line_points(geom)
+        if len(pts) >= 2:
+            parts.append(pts)
+    if not parts:
+        raise EditError("Click the old sides of the parcel first.")
+
+    def near(a, b):
+        return math.hypot(a[0] - b[0], a[1] - b[1]) <= tol
+
+    chain = parts.pop(0)
+    while parts:
+        for i, part in enumerate(parts):
+            if near(chain[-1], part[0]):
+                chain.extend(part[1:])
+                parts.pop(i)
+                break
+            if near(chain[-1], part[-1]):
+                chain.extend(list(reversed(part))[1:])
+                parts.pop(i)
+                break
+            if near(chain[0], part[-1]):
+                chain = part[:-1] + chain
+                parts.pop(i)
+                break
+            if near(chain[0], part[0]):
+                chain = list(reversed(part))[1:] + chain
+                parts.pop(i)
+                break
+        else:
+            raise EditError("Those old lines don't meet end to end. Click the sides that touch.")
+    if near(chain[0], chain[-1]) and chain[0] != chain[-1]:
+        chain.append(chain[0])
+    return QgsGeometry.fromPolylineXY([QgsPointXY(*p) for p in chain])
+
+
+def _is_set(value):
+    if value is None or value == "":
+        return False
+    return not (hasattr(value, "isNull") and value.isNull())
+
+
+def _retired_lines(fabric):
+    """Parcel lines including retired ones. The map layer hides those."""
+    from .parcel_numbers import unfiltered
+    return unfiltered(fabric.lines, refresh=True)
+
+
+def historic_lines_in(fabric, parcel_geom):
+    """Retired lines that lie in this parcel: the old sides a merge took out."""
+    tol = fabric.tolerance
+    box = parcel_geom.boundingBox()
+    box.grow(tol * 2)
+    req = QgsFeatureRequest().setFilterRect(box)
+    out, seen = [], set()
+    for feat in _retired_lines(fabric).getFeatures(req):
+        if not _is_set(feat["RetiredByRecord"]):
+            continue
+        gid = feat["GlobalID"]
+        if not gid or gid in seen:
+            continue
+        geom = feat.geometry()
+        if geom is None or geom.isEmpty() or geom.length() <= tol:
+            continue
+        mid = geom.interpolate(geom.length() / 2.0)
+        if parcel_geom.distance(mid) > tol:
+            continue
+        seen.add(gid)
+        out.append(feat)
+    return out
+
+
+def historic_line_at(fabric, parcel_geom, xy, pick_tol):
+    """The retired line closest to ``xy`` that lies in the parcel, or None."""
+    if parcel_geom is None:
+        return None
+    rect = QgsRectangle(xy[0] - pick_tol, xy[1] - pick_tol, xy[0] + pick_tol, xy[1] + pick_tol)
+    pt = QgsGeometry.fromPointXY(QgsPointXY(*xy))
+    best = None
+    for feat in _retired_lines(fabric).getFeatures(QgsFeatureRequest().setFilterRect(rect)):
+        if not _is_set(feat["RetiredByRecord"]):
+            continue
+        geom = feat.geometry()
+        if geom is None or geom.isEmpty():
+            continue
+        mid = geom.interpolate(geom.length() / 2.0)
+        if parcel_geom.distance(mid) > fabric.tolerance:
+            continue
+        dist = geom.distance(pt)
+        if dist <= pick_tol and (best is None or dist < best[0]):
+            best = (dist, feat)
+    return None if best is None else best[1]
+
+
+def _carry_documents(fabric, parents, children, record, res):
+    """Keep every document the parents had. A failure here does not undo the edit."""
+    try:
+        from . import parcel_documents as PD
+        PD.carry(fabric, parents, children, record)
+    except Exception as e:
+        res.messages.append("saved, but other documents were not linked: %s" % e)
+
+
 def _pieces(parcel_geom, cuts):
     """Polygons the parcel would be cut into (for checks and the remainder)."""
     seg = _seg(parcel_geom)
@@ -392,6 +523,7 @@ def replace_parcel(fabric, parent, nodes, new_lines, record, operation, keep=Non
     res = EditResult()
     ptype = parent["ParcelType"]
     lines = fabric.lines
+    source = parent
     # if anything fails, the retired parent and split lines come back too (parcels are saved first)
     with EditSession([fabric.parcels, lines, fabric.points, fabric.records, fabric.lineage], operation) as ed:
         for xy in nodes:
@@ -418,10 +550,12 @@ def replace_parcel(fabric, parent, nodes, new_lines, record, operation, keep=Non
             raise EditError("Nothing was saved, because the pieces couldn't be built. "
                             + "; ".join(i.message for i in rep.issues))
         _number_children(fabric, parent, kids, res)
+        res.child_ids = [k["GlobalID"] for k in kids]
         if keep is not None:
             parent = fabric.parcels.getFeature(parent.id())
         L.add(fabric, record, operation, [parent], _by_gid(fabric, rep.new_ids))
         update_record_footprint(fabric, record, ed)
+    _carry_documents(fabric, [source], kids, record, res)
     _dates(fabric, [record])
     return res
 
@@ -757,7 +891,9 @@ def merge_parcels(fabric, parents, record, keep_number=None, apart=False):
         kid = fabric.parcels.getFeature(kid.id())
         _merge_footprint(fabric, rec, ed, geom, parents, kid)
         res.children = [kid["ParcelNumber"] or kid["Name"] or "%d polygon(s)" % len(polys)]
+        res.child_ids = [kid["GlobalID"]]
         L.add(fabric, record, "Merge", parents, [kid])
+    _carry_documents(fabric, parents, [kid], record, res)
     return res
 
 

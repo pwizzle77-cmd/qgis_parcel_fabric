@@ -192,3 +192,35 @@ class PickLineTool(QgsMapTool):
                     best = (d, f)
         if best is not None:
             self.picked.emit(best[1])
+
+
+class PickHistoricLineTool(QgsMapTool):
+    """Click a retired line inside the selected parcel (an old side of a merge)."""
+
+    picked = pyqtSignal(object)
+
+    def __init__(self, canvas, fabric_getter, parcel_getter):
+        super().__init__(canvas)
+        self._fabric = fabric_getter
+        self._parcel = parcel_getter
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def canvasReleaseEvent(self, e):
+        from qgis.core import QgsCoordinateTransform, QgsProject
+        from ..core.edits import historic_line_at
+        if e.button() == Qt.MouseButton.RightButton:
+            self.canvas().unsetMapTool(self)
+            return
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
+        fab = self._fabric()
+        parcel = self._parcel()
+        if fab is None or parcel is None:
+            return
+        xf = QgsCoordinateTransform(self.canvas().mapSettings().destinationCrs(),
+                                    fab.points.crs(), QgsProject.instance())
+        p = xf.transform(e.mapPoint())
+        tol = max(8 * self.canvas().mapUnitsPerPixel(), fab.tolerance)
+        feat = historic_line_at(fab, parcel, (p.x(), p.y()), tol)
+        if feat is not None:
+            self.picked.emit(feat)

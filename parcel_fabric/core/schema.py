@@ -176,6 +176,14 @@ LINEAGE_FIELDS = [
     ("EditUser", STR, 100, "Edited by user"),
 ]
 
+# One parcel can be named in more than one deed. CreatedByRecord is still the
+# record that created this version; these rows are the others.
+DOCUMENT_FIELDS = [
+    ("GlobalID", STR, GUID_LEN, "Global ID"),
+    ("ParcelID", STR, GUID_LEN, "Parcel"),
+    ("RecordID", STR, GUID_LEN, "Record"),
+]
+
 SETTINGS_FIELDS = [
     ("Key", STR, 64, "Key"),
     ("Value", STR, 4000, "Value"),
@@ -186,6 +194,7 @@ ROLE_RECORDS, ROLE_POINTS, ROLE_CONNECTIONS, ROLE_SETTINGS = (
     "records", "points", "connections", "settings")
 ROLE_LINES, ROLE_PARCELS = "lines", "parcels"
 ROLE_LINEAGE = "lineage"
+ROLE_DOCUMENTS = "documents"
 ROLE_LOTS, ROLE_BLOCKS, ROLE_SUBDIVISIONS = "lots", "blocks", "subdivisions"
 
 # BLM National PLSS CadNSDI (verified 2026-11): layer 1 = townships (TWNSHPNO, TWNSHPDIR,
@@ -279,8 +288,8 @@ def table_name(prefix, role):
     p = (prefix + "_") if prefix else ""
     names = {ROLE_RECORDS: "Records", ROLE_POINTS: "Points", ROLE_CONNECTIONS: "Connections",
              ROLE_SETTINGS: "QPF_Settings", ROLE_PARCELS: "Parcels", ROLE_LINES: "Parcel_Lines",
-             ROLE_LINEAGE: "Parcel_Lineage", ROLE_LOTS: "Lots", ROLE_BLOCKS: "Blocks",
-             ROLE_SUBDIVISIONS: "Subdivisions"}
+             ROLE_LINEAGE: "Parcel_Lineage", ROLE_DOCUMENTS: "Parcel_Documents",
+             ROLE_LOTS: "Lots", ROLE_BLOCKS: "Blocks", ROLE_SUBDIVISIONS: "Subdivisions"}
     return p + names[role]
 
 
@@ -308,6 +317,7 @@ def table_specs(prefix, multipart=True, provider=""):
         (ROLE_BLOCKS, table_name(prefix, ROLE_BLOCKS), W.MultiPolygon, BLOCK_FIELDS),
         (ROLE_SUBDIVISIONS, table_name(prefix, ROLE_SUBDIVISIONS), W.MultiPolygon, SUBDIVISION_FIELDS),
         (ROLE_LINEAGE, table_name(prefix, ROLE_LINEAGE), W.NoGeometry, LINEAGE_FIELDS),
+        (ROLE_DOCUMENTS, table_name(prefix, ROLE_DOCUMENTS), W.NoGeometry, DOCUMENT_FIELDS),
     ]
 
 
@@ -315,6 +325,7 @@ def fields_for(role):
     return {ROLE_SETTINGS: SETTINGS_FIELDS, ROLE_RECORDS: RECORD_FIELDS, ROLE_POINTS: POINT_FIELDS,
             ROLE_CONNECTIONS: LINE_FIELDS, ROLE_PARCELS: PARCEL_FIELDS,
             ROLE_LINES: LINE_FIELDS, ROLE_LINEAGE: LINEAGE_FIELDS,
+            ROLE_DOCUMENTS: DOCUMENT_FIELDS,
             ROLE_LOTS: LOT_FIELDS, ROLE_BLOCKS: BLOCK_FIELDS,
             ROLE_SUBDIVISIONS: SUBDIVISION_FIELDS}[role]
 

@@ -9,20 +9,24 @@ from .fabric import Fabric
 ACTIVE_FABRIC_KEY = ("ParcelFabric", "active_fabric")
 
 
+# Open builds these once. Lines are the large table a split or merge has to search.
+OPEN_INDEX_ROLES = ("parcels", "lines")
+
+
 def _parcel_spatial_index(fabric):
-    """One spatial index on Parcels, so a map click does not read every parcel."""
+    """Spatial indexes on Parcels and Parcel Lines, so a click does not read every row."""
     try:
         from qgis.core import Qgis, QgsMessageLog
         from . import maintenance as M
-        made = M.ensure_spatial_indexes(fabric, ("parcels",), once=True)
+        made = M.ensure_spatial_indexes(fabric, OPEN_INDEX_ROLES, once=True)
     except Exception as e:
         from qgis.core import Qgis, QgsMessageLog
-        QgsMessageLog.logMessage("Could not add a spatial index on Parcels: %s" % e,
+        QgsMessageLog.logMessage("Could not add a spatial index: %s" % e,
                                  "Parcel Fabric", Qgis.MessageLevel.Warning)
         return
     if made:
         QgsMessageLog.logMessage(
-            "Added a spatial index on Parcels. Selecting a parcel no longer reads the whole table.",
+            "Added a spatial index on Parcels and Parcel Lines.",
             "Parcel Fabric", Qgis.MessageLevel.Info)
 
 

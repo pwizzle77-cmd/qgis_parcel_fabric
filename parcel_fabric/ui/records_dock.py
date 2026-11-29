@@ -7,8 +7,8 @@ from qgis.core import QgsCoordinateTransform, QgsFeatureRequest, QgsProject
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QFont
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QHeaderView, QLabel,
-    QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QToolButton,
+    QAbstractItemView, QCheckBox, QComboBox, QDockWidget, QFrame, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QToolButton,
     QVBoxLayout, QWidget,
 )
 
@@ -17,6 +17,34 @@ from .issues_dialog import IssuesDialog
 from .record_dialog import RecordDialog, open_document
 
 GID_ROLE = Qt.ItemDataRole.UserRole
+
+
+def next_step_text(rec, short=False):
+    """One line under the active record: file it, draw it, number it, then check it."""
+    count = 0
+    if rec is not None:
+        try:
+            count = int(rec["ParcelCount"] or 0)
+        except (TypeError, ValueError, KeyError):
+            count = 0
+    if rec is None:
+        return "Next: file a record" if short else (
+            "Next: file a record, then Traverse or Split, then Assign Parcel Numbers, then Check Fabric.")
+    if count <= 0:
+        return "Next: Traverse or Split" if short else (
+            "Not mapped. Next: Traverse or Split, then Assign Parcel Numbers, then Check Fabric.")
+    return "Next: Assign numbers, then Check" if short else (
+        "Next: Assign Parcel Numbers, then Check Fabric.")
+
+
+def _in_scroll(inner):
+    """Keep every button reachable when the dock is narrower than the button row."""
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+    scroll.setWidget(inner)
+    return scroll
 
 
 class RecordsDock(QDockWidget):
@@ -49,6 +77,10 @@ class RecordsDock(QDockWidget):
         ar.addWidget(self.active_lbl, 1)
         ar.addWidget(clear)
         lay.addLayout(ar)
+        self.next_lbl = QLabel()
+        self.next_lbl.setWordWrap(True)
+        self.next_lbl.setStyleSheet("color: palette(mid);")
+        lay.addWidget(self.next_lbl)
 
         find = QHBoxLayout()
         self.search = QLineEdit()
@@ -114,7 +146,7 @@ class RecordsDock(QDockWidget):
         self.current_only.toggled.connect(self._current_only)
         lay.addWidget(self.current_only)
 
-        self.setWidget(w)
+        self.setWidget(_in_scroll(w))
         manager.fabricsChanged.connect(self._load_fabrics)
         manager.activeFabricChanged.connect(self._reload)
         manager.activeRecordChanged.connect(lambda *_: self._update_active())
@@ -151,6 +183,7 @@ class RecordsDock(QDockWidget):
         if fab is None:
             self.table.setRowCount(0)
             self.active_lbl.setText("No parcel fabric in this project. Use New Fabric or Add Fabric.")
+            self.next_lbl.setText("")
             return
         self.type_combo.addItems(fab.parcel_types)
         self._watched = fab.records
@@ -221,6 +254,7 @@ class RecordsDock(QDockWidget):
         else:
             self.active_lbl.setText("Active record: %s. New lines and parcels belong to it." % (
                 rec["Name"] or rec["GlobalID"]))
+        self.next_lbl.setText(next_step_text(rec))
 
     def _selected_gid(self):
         rows = self.table.selectionModel().selectedRows()

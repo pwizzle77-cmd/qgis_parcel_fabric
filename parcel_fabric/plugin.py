@@ -54,6 +54,13 @@ class ParcelFabricPlugin:
         self._rec_lbl = QLabel("No active record")
         self._rec_lbl.setStyleSheet("font-weight: bold; padding: 0 8px;")
         self.toolbar.addWidget(self._rec_lbl)
+        self._add("split", "Split", lambda: self._window("split"),
+                  "Cut one parcel. Draw the line, or click the old sides of a parcel that was merged")
+        self._add("merge", "Merge", lambda: self._window("merge"),
+                  "Combine the selected parcels into one, and keep each parcel's documents")
+        self._next_lbl = QLabel("")
+        self._next_lbl.setStyleSheet("color: palette(mid); padding: 0 6px;")
+        self.toolbar.addWidget(self._next_lbl)
         self.manager.activeRecordChanged.connect(self._show_record)
         self.manager.activeFabricChanged.connect(self._show_record)
         self._show_record()
@@ -71,12 +78,8 @@ class ParcelFabricPlugin:
         self._more("add_fabric", "Add Fabric to Map...", self.open_fabric,
                    "Add an existing parcel fabric to this project")
         self._more_menu.addSeparator()
-        self._more("split", "Split Parcel", lambda: self._window("split"),
-                   "Cut a parcel with a line you draw; pieces become new parcels")
         self._more("divide", "Divide Parcel", lambda: self._window("divide"),
                    "Divide a parcel into equal areas, equal widths or set-area lots")
-        self._more("merge", "Merge Parcels", lambda: self._window("merge"),
-                   "Combine parcels into one, touching or not")
         self._more("split", "Separate Multi-Polygon Parcel", lambda: self._window("separate"),
                    "Make each polygon of a parcel its own parcel")
         self._more("copy_parallel", "Copy Parallel", lambda: self._window("copy_parallel"),
@@ -133,6 +136,7 @@ class ParcelFabricPlugin:
         return a
 
     def _show_record(self, *_):
+        from .ui.records_dock import next_step_text
         rec = self.manager.active_record() if self.manager is not None else None
         if rec is None:
             self._rec_lbl.setText("No active record")
@@ -146,6 +150,8 @@ class ParcelFabricPlugin:
                 name += "   %s" % pid
             self._rec_lbl.setText(name)
         self._rec_lbl.adjustSize()
+        self._next_lbl.setText(next_step_text(rec, short=True))
+        self._next_lbl.adjustSize()
 
     def unload(self):
         if self.manager is not None:

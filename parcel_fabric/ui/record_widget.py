@@ -12,6 +12,7 @@ from qgis.gui import QgsEditorConfigWidget, QgsEditorWidgetFactory, QgsEditorWid
 
 from ..core.fabric import PROP_FABRIC, PROP_ROLE, quote
 from ..core.schema import ROLE_RECORDS
+from ..i18n import tr
 
 WIDGET_ID = "ParcelFabricRecord"
 # (records layer id) -> (feature count, [(gid, name), ...])
@@ -122,7 +123,7 @@ class RecordCombo(QComboBox):
         current = self.currentData()
         self.filling = True
         self.clear()
-        self.addItem("(none)", None)
+        self.addItem(tr("(none)"), None)
         for gid, name in record_rows(records_layer_for(self._layer)):
             self.addItem(name or str(gid), gid)
         self._loaded = True
@@ -168,7 +169,7 @@ class _Config(QgsEditorConfigWidget):
     def __init__(self, layer, field_idx, parent):
         super().__init__(layer, field_idx, parent)
         lay = QVBoxLayout(self)
-        lay.addWidget(QLabel("Shows the current record. The full list loads when the list is opened."))
+        lay.addWidget(QLabel(tr("Shows the current record. The full list loads when the list is opened.")))
 
     def config(self):
         return {}
@@ -179,7 +180,7 @@ class _Config(QgsEditorConfigWidget):
 
 class RecordWidgetFactory(QgsEditorWidgetFactory):
     def __init__(self):
-        super().__init__("Record")
+        super().__init__(tr("Record"))
 
     def create(self, layer, field_idx, editor, parent):
         return RecordWidgetWrapper(layer, field_idx, editor, parent)

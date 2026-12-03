@@ -516,7 +516,7 @@ class AdjustTests(_Base):
         self.assertTrue(res.converged)
         self.assertLess(max(abs(o.residual) for o in res.obs), 1e-4)
 
-    def test_adjust_to_control_and_apply(self):
+    def _surveyed_network(self):
         from qgis.core import QgsGeometry, QgsPoint
         from parcel_fabric.core import adjust as ADJ
         from parcel_fabric.core import lsa
@@ -533,12 +533,39 @@ class AdjustTests(_Base):
         net = ADJ.collect(self.fab, "view", extent=self.box, use_control=True)
         res = lsa.adjust(net.points, net.obs)
         self.assertTrue(res.converged)
+        return net, res
+
+    def test_adjust_to_control_and_apply(self):
+        from parcel_fabric.core import adjust as ADJ
+
+        before, = self.fab.parcels.getFeatures()
+        net, res = self._surveyed_network()
         moved, nlines, rebuilt = ADJ.apply(self.fab, net, res)
         self.assertEqual(moved, 2)               # the two free corners follow the control
         self.assertEqual(nlines, 4)
-        p = next(self.fab.parcels.getFeatures(QgsFeatureRequest().setFilterExpression(CURRENT)))
+        p, = self.fab.parcels.getFeatures(QgsFeatureRequest().setFilterExpression(CURRENT))
+        self.assertEqual(p["GlobalID"], before["GlobalID"])
         self.assertAlmostEqual(p.geometry().boundingBox().xMinimum(), X0 + 0.5, places=4)
         self.assertEqual(rebuilt, 1)
+        self.assertEqual(len(ADJ.collect(self.fab, "view", extent=self.box).obs), 8)
+
+    def test_adjustment_rolls_back_if_a_parcel_boundary_cannot_be_rebuilt(self):
+        from unittest.mock import patch
+        from parcel_fabric.core import adjust as ADJ
+        from parcel_fabric.core.build import BuildReport
+
+        net, res = self._surveyed_network()
+        layers = self.fab.points, self.fab.lines, self.fab.parcels
+
+        def state():
+            return [{f.id(): (f.geometry().asWkb(), f.attributes()) for f in layer.getFeatures()}
+                    for layer in layers]
+
+        before = state()
+        with patch.object(ADJ, "build_parcels", return_value=BuildReport()):
+            with self.assertRaisesRegex(RuntimeError, "no longer close the same parcel boundaries"):
+                ADJ.apply(self.fab, net, res)
+        self.assertEqual(state(), before)
 
 
 class Release05Tests(_Base):

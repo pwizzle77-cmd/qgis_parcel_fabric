@@ -6,10 +6,13 @@ from qgis.core import (
     QgsCircularString,
     QgsCompoundCurve,
     QgsCoordinateTransform,
+    QgsCurvePolygon,
     QgsGeometry,
     QgsLineString,
+    QgsMultiSurface,
     QgsPointXY,
     QgsProject,
+    QgsProviderRegistry,
 )
 
 
@@ -57,13 +60,14 @@ def curved_multi_is_safe(target):
         return True
     if provider == "ogr":
         try:
-            return ".gpkg" in target.source().lower()
+            uri = QgsProviderRegistry.instance().decodeUri("ogr", target.source())
+            return not uri.get("databaseName") and uri.get("path", "").lower().endswith(".gpkg")
         except Exception:
             return False
     return False
 
 
-def match_wkb_type(target, g):
+def match_wkb_type(target, g, *, boundary_sources=()):
     """``g`` reshaped (curved/straight, single/multi) to fit ``target``'s own wkb type.
 
     ``target`` is a layer (or anything with ``.wkbType()``/``.providerType()``), or
@@ -73,12 +77,15 @@ def match_wkb_type(target, g):
     into MultiSurface, which curved_multi_is_safe() above says almost nothing can
     actually store, even when the target's own reported wkb type claims to be one.
     ``None`` if a multi-part geometry can't be squeezed into a single-part field.
+    For a polygon union, ``boundary_sources`` supplies the original curves.
     """
     from qgis.core import QgsWkbTypes
     want = target.wkbType() if hasattr(target, "wkbType") else target
     g = QgsGeometry(g)
     multi = QgsWkbTypes.isMultiType(want)
     curved = QgsWkbTypes.isCurvedType(want) and (not multi or curved_multi_is_safe(target))
+    if curved and boundary_sources:
+        g = _restore_boundary_arcs(g, boundary_sources)
     if not curved:
         g.convertToStraightSegment()
         if QgsWkbTypes.isCurvedType(g.wkbType()):
@@ -106,6 +113,84 @@ def parts_of(geom):
     if hasattr(g, "numGeometries"):
         return [QgsGeometry(g.geometryN(i).clone()) for i in range(g.numGeometries())]
     return [QgsGeometry(geom)]
+
+
+def _rings(poly):
+    return [poly.exteriorRing()] + [poly.interiorRing(i) for i in range(poly.numInteriorRings())]
+
+
+def _points(curve):
+    return [curve.pointN(i) for i in range(curve.numPoints())]
+
+
+def _ring_with_arcs(ring, arcs):
+    vertices = _points(ring)[:-1]
+    path = [_xy(p) for p in vertices]
+    doubled = path + path
+    matches = {}
+    for i, xy in enumerate(path):
+        for samples, arc in arcs.get(xy, ()):
+            if len(samples) <= len(path) + 1 and doubled[i:i + len(samples)] == samples:
+                matches[i] = (len(samples) - 1, arc)
+                break
+    if not matches:
+        return ring.clone()
+
+    # Start at an arc endpoint so a ring starting midway through an arc can wrap.
+    start = min(matches)
+    curve = QgsCompoundCurve()
+    straight = [vertices[start]]
+    i = start
+    while i < start + len(path):
+        steps, arc = matches.get(i % len(path), (1, None))
+        if arc is not None and i + steps <= start + len(path):
+            if len(straight) > 1:
+                curve.addCurve(QgsLineString(straight))
+            curve.addCurve(arc.clone())
+            i += steps
+            straight = [vertices[i % len(path)]]
+        else:
+            i += 1
+            straight.append(vertices[i % len(path)])
+    if len(straight) > 1:
+        curve.addCurve(QgsLineString(straight))
+    return curve
+
+
+def _restore_boundary_arcs(outline, originals):
+    """Replace intact runs of segmentized union vertices with the original circular arcs."""
+    arcs = {}
+    for original in originals:
+        for part in parts_of(original):
+            for ring in _rings(part.constGet()):
+                curves = ([ring.curveAt(i) for i in range(ring.nCurves())]
+                          if isinstance(ring, QgsCompoundCurve) else [ring])
+                for curve in curves:
+                    if not isinstance(curve, QgsCircularString):
+                        continue
+                    for i in range(0, curve.numPoints() - 2, 2):
+                        arc = QgsCircularString()
+                        arc.setPoints([curve.pointN(j) for j in range(i, i + 3)])
+                        samples = [_xy(p) for p in _points(arc.segmentize())]
+                        if len(samples) > 2:
+                            arcs.setdefault(samples[0], []).append((samples, arc))
+                            arcs.setdefault(samples[-1], []).append((samples[::-1], arc.reversed()))
+    if not arcs:
+        return outline
+
+    polygons = []
+    for part in parts_of(outline):
+        exterior, *holes = _rings(part.constGet())
+        polygon = QgsCurvePolygon()
+        polygon.setExteriorRing(_ring_with_arcs(exterior, arcs))
+        polygon.setInteriorRings([_ring_with_arcs(hole, arcs) for hole in holes])
+        polygons.append(polygon)
+    if not outline.isMultipart():
+        return QgsGeometry(polygons[0])
+    multi = QgsMultiSurface()
+    for polygon in polygons:
+        multi.addGeometry(polygon)
+    return QgsGeometry(multi)
 
 
 def polygon_rings(geom):

@@ -93,11 +93,12 @@ def test_store_creates_folders_and_never_overwrites():
     with open(src, "w") as f:
         f.write("x")
     v = D.record_values("PB 5 PG 22", "Plat", "5", "22")
-    a = D.store(src, root, D.DEFAULT_FOLDER, D.DEFAULT_NAME, v)
-    b = D.store(src, root, D.DEFAULT_FOLDER, D.DEFAULT_NAME, v)
+    a, digest = D.store(src, root, D.DEFAULT_FOLDER, D.DEFAULT_NAME, v)
+    b, copy_digest = D.store(src, root, D.DEFAULT_FOLDER, D.DEFAULT_NAME, v)
     assert a == os.path.join(root, "Plat", "Book 5", "Plat_B5_P22.pdf")
     assert b.endswith("Plat_B5_P22 (2).pdf")
     assert os.path.exists(src)          # copy, not move
     assert D.is_inside(a, root) and not D.is_inside(src, root)
+    assert digest == copy_digest == D.sha256_file(src)
     # storing the file that is already the target is a no-op
-    assert D.store(a, root, D.DEFAULT_FOLDER, D.DEFAULT_NAME, v) == a
+    assert D.store(a, root, D.DEFAULT_FOLDER, D.DEFAULT_NAME, v) == (a, digest)

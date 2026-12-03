@@ -24,6 +24,7 @@ from ..core import units as U
 from .issues_dialog import IssuesDialog
 from .map_tools import DrawLineTool, PickHistoricLineTool, PickLineTool
 from .record_dialog import DOC_FILTER, RecordDialog
+from ..i18n import tr
 
 
 def records_of(fabric, features):
@@ -49,7 +50,7 @@ def pick_record_from_selection(widget, manager, features):
     found = records_of(fab, features)
     if not found:
         QMessageBox.information(widget, widget.windowTitle(),
-                                "The selected feature(s) have no record to use.")
+                                tr("The selected feature(s) have no record to use."))
         return
     if len(found) == 1:
         manager.set_active_record(next(iter(found)))
@@ -82,7 +83,7 @@ def new_record_for(widget, manager):
             path, doc_hash = dlg.store_document(gid)
             fab.update_record(gid, doc_url=path, doc_hash=doc_hash)
     except Exception as e:
-        QMessageBox.critical(widget, "New Record", str(e))
+        QMessageBox.critical(widget, tr("New Record"), str(e))
         return
     if dlg.activate.isChecked():
         manager.set_active_record(gid)
@@ -93,7 +94,7 @@ class AttachDocumentDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Attach document")
+        self.setWindowTitle(tr("Attach document"))
         self.setMinimumWidth(420)
         self.doc_src = None
         form = QFormLayout()
@@ -104,25 +105,25 @@ class AttachDocumentDialog(QDialog):
         bp = QHBoxLayout()
         self.book = QLineEdit()
         self.page = QLineEdit()
-        self.book.setPlaceholderText("Book")
-        self.page.setPlaceholderText("Page")
+        self.book.setPlaceholderText(tr("Book"))
+        self.page.setPlaceholderText(tr("Page"))
         bp.addWidget(self.book)
-        bp.addWidget(QLabel("Page"))
+        bp.addWidget(QLabel(tr("Page")))
         bp.addWidget(self.page)
         row = QHBoxLayout()
         self.doc = QLineEdit()
-        self.doc.setPlaceholderText("Scan or PDF")
-        browse = QPushButton("Browse...")
+        self.doc.setPlaceholderText(tr("Scan or PDF"))
+        browse = QPushButton(tr("Browse..."))
         browse.clicked.connect(self._browse)
         row.addWidget(self.doc, 1)
         row.addWidget(browse)
-        form.addRow("Type", self.rtype)
-        form.addRow("Book", bp)
-        form.addRow("File", row)
+        form.addRow(tr("Type"), self.rtype)
+        form.addRow(tr("Book"), bp)
+        form.addRow(tr("File"), row)
         lay = QVBoxLayout(self)
         lay.addLayout(form)
-        note = QLabel("Filed on the parcels this edit creates, as well as the record that "
-                      "already created them. If no record is active yet, this one is.")
+        note = QLabel(tr("Filed on the parcels this edit creates, as well as the record that "
+                      "already created them. If no record is active yet, this one is."))
         note.setWordWrap(True)
         lay.addWidget(note)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -131,14 +132,14 @@ class AttachDocumentDialog(QDialog):
         lay.addWidget(bb)
 
     def _browse(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Attach document", "", DOC_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, tr("Attach document"), "", DOC_FILTER)
         if path:
             self.doc_src = path
             self.doc.setText(path)
 
     def _ok(self):
         if not (self.book.text().strip() or self.page.text().strip() or self.doc_src):
-            QMessageBox.warning(self, "Attach document", "Enter a book and page, or choose a file.")
+            QMessageBox.warning(self, tr("Attach document"), tr("Enter a book and page, or choose a file."))
             return
         self.accept()
 
@@ -192,26 +193,26 @@ class _EditWindow(QDialog):
         self.rec_lbl = QLabel()
         self.rec_lbl.setWordWrap(True)
         rec_row.addWidget(self.rec_lbl, 1)
-        self.use_rec_btn = QPushButton("Use selected parcel's record")
-        self.use_rec_btn.setToolTip("Set the active record to the one that created the "
-                                    "selected parcel (or pick from theirs, if they differ).")
+        self.use_rec_btn = QPushButton(tr("Use selected parcel's record"))
+        self.use_rec_btn.setToolTip(tr("Set the active record to the one that created the "
+                                    "selected parcel (or pick from theirs, if they differ)."))
         self.use_rec_btn.clicked.connect(
             lambda: pick_record_from_selection(self, self.manager, self.selected()))
         rec_row.addWidget(self.use_rec_btn)
-        self.new_rec_btn = QPushButton("New Record...")
-        self.new_rec_btn.setToolTip("File the plat, deed or agreement behind this edit (book, page, "
+        self.new_rec_btn = QPushButton(tr("New Record..."))
+        self.new_rec_btn.setToolTip(tr("File the plat, deed or agreement behind this edit (book, page, "
                                     "and a scan or link), and make it the active record. "
                                     "Hold is checked, so the result stays on Unposted Parcels "
-                                    "until you post it.")
+                                    "until you post it."))
         self.new_rec_btn.clicked.connect(self._new_record)
         rec_row.addWidget(self.new_rec_btn)
         self.lay.addLayout(rec_row)
         self._extra_docs = []
         if self.ATTACH:
             doc_row = QHBoxLayout()
-            attach = QPushButton("Attach document...")
-            attach.setToolTip("File the deed for this split or merge (book, page, and a scan) "
-                              "on the parcels it creates. The active record stays the one that creates them.")
+            attach = QPushButton(tr("Attach document..."))
+            attach.setToolTip(tr("File the deed for this split or merge (book, page, and a scan) "
+                              "on the parcels it creates. The active record stays the one that creates them."))
             attach.clicked.connect(self._attach_document)
             self._docs_lbl = QLabel("")
             self._docs_lbl.setWordWrap(True)
@@ -256,7 +257,7 @@ class _EditWindow(QDialog):
     def _sel_changed(self, *_):
         sel = self.selected()
         what = "parcel" if self.LAYER == "parcels" else "line"
-        self.sel_lbl.setText("<b>%d %s(s) selected.</b> %s" % (len(sel), what, self.HELP))
+        self.sel_lbl.setText(tr("<b>%d %s(s) selected.</b> %s") % (len(sel), what, self.HELP))
         fab = self.manager.active
         self.use_rec_btn.setEnabled(bool(fab is not None and records_of(fab, sel)))
         self.on_selection()
@@ -281,7 +282,7 @@ class _EditWindow(QDialog):
                 path, doc_hash = _store_scan(fab, gid, values)
                 fab.update_record(gid, doc_url=path, doc_hash=doc_hash)
         except Exception as e:
-            QMessageBox.critical(self, "Attach document", str(e))
+            QMessageBox.critical(self, tr("Attach document"), str(e))
             return
         if not self.manager.active_record_id:
             self.manager.set_active_record(gid)
@@ -295,7 +296,7 @@ class _EditWindow(QDialog):
         for gid in self._extra_docs:
             rec = fab.record_by_id(gid) if fab is not None else None
             names.append((rec["Name"] if rec is not None else None) or gid)
-        self._docs_lbl.setText("Also on the new parcels: %s" % "; ".join(names))
+        self._docs_lbl.setText(tr("Also on the new parcels: %s") % "; ".join(names))
 
     def _remember_documents(self, fab, parents, res):
         """Link deeds filed in this window onto the parcels the edit just wrote."""
@@ -324,24 +325,24 @@ class _EditWindow(QDialog):
     def _rec_changed(self, *_):
         rec = self.manager.active_record()
         if rec is None:
-            self.rec_lbl.setText("<span style='color:#b3261e'>No active record - set one in the "
-                                 "Records panel first.</span>")
+            self.rec_lbl.setText(tr("<span style='color:#b3261e'>No active record - set one in the "
+                                 "Records panel first.</span>"))
         elif self._record_held():
-            self.rec_lbl.setText("Edits will belong to record <b>%s</b>. "
-                                 "They go on <b>Unposted Parcels</b> until you post this record."
+            self.rec_lbl.setText(tr("Edits will belong to record <b>%s</b>. "
+                                 "They go on <b>Unposted Parcels</b> until you post this record.")
                                  % (rec["Name"] or rec["GlobalID"]))
         else:
-            self.rec_lbl.setText("Edits will belong to record <b>%s</b>. "
+            self.rec_lbl.setText(tr("Edits will belong to record <b>%s</b>. "
                                  "They go on the <b>live map</b> because this record was posted. "
-                                 "File a new record to keep the next edit on Unposted Parcels."
+                                 "File a new record to keep the next edit on Unposted Parcels.")
                                  % (rec["Name"] or rec["GlobalID"]))
         if hasattr(self, "fate"):
             if self._record_held():
-                self.fate.setText("The parcels you merge stay on the live map until you post. "
-                                  "The merged parcel is drawn on Unposted Parcels.")
+                self.fate.setText(tr("The parcels you merge stay on the live map until you post. "
+                                  "The merged parcel is drawn on Unposted Parcels."))
             else:
-                self.fate.setText("The parents and the lines between them are retired. "
-                                  "The merged parcel stays on the live map.")
+                self.fate.setText(tr("The parents and the lines between them are retired. "
+                                  "The merged parcel stays on the live map."))
 
     def show_line(self, geoms):
         fab = self.manager.active
@@ -356,7 +357,7 @@ class _EditWindow(QDialog):
         if res.issues:
             IssuesDialog(self.iface, self.TITLE, msg, res.issues, self.manager.active.records.crs()).show()
         else:
-            self.iface.messageBar().pushSuccess("Parcel Fabric", msg)
+            self.iface.messageBar().pushSuccess(tr("Parcel Fabric"), msg)
 
     def _run(self):
         fab = self.manager.active
@@ -368,7 +369,7 @@ class _EditWindow(QDialog):
             QMessageBox.warning(self, self.TITLE, str(e))
             return
         except Exception as e:          # keep QGIS alive; show what happened
-            QMessageBox.critical(self, self.TITLE, "%s failed: %s" % (self.TITLE, e))
+            QMessageBox.critical(self, self.TITLE, tr("%s failed: %s") % (self.TITLE, e))
             return
         if res is not None:
             self.band.reset(Qgis.GeometryType.Line)
@@ -400,13 +401,13 @@ class _EditWindow(QDialog):
 
 
 def _remainder_choice(lay):
-    a = QRadioButton("Every piece becomes a new parcel (the parent is retired)")
-    b = QRadioButton("The largest piece stays the parent parcel (keeps its number and record)")
+    a = QRadioButton(tr("Every piece becomes a new parcel (the parent is retired)"))
+    b = QRadioButton(tr("The largest piece stays the parent parcel (keeps its number and record)"))
     g = QButtonGroup(lay.parentWidget())
     g.addButton(a)
     g.addButton(b)
     a.setChecked(True)
-    lay.addWidget(QLabel("<b>Remainder</b>"))
+    lay.addWidget(QLabel(tr("<b>Remainder</b>")))
     lay.addWidget(a)
     lay.addWidget(b)
     return b
@@ -435,19 +436,19 @@ class SplitWindow(_EditWindow):
             self.canvas, lambda: self.manager.active, self._target_geometry, self._historic_active)
         self.hist_tool.picked.connect(self._historic_picked)
         row = QHBoxLayout()
-        draw = QPushButton("Draw Cut Line")
+        draw = QPushButton(tr("Draw Cut Line"))
         draw.clicked.connect(lambda: self.canvas.setMapTool(self.tool))
-        historic = QPushButton("Use historic lines")
-        historic.setToolTip("Draws the old sides of the selected parcel in blue. Click each side to use it. "
-                            "Click a side again to drop it. Right-click to stop picking.")
+        historic = QPushButton(tr("Use historic lines"))
+        historic.setToolTip(tr("Draws the old sides of the selected parcel in blue. Click each side to use it. "
+                            "Click a side again to drop it. Right-click to stop picking."))
         historic.clicked.connect(self._start_historic)
-        self.cut_lbl = QLabel("No cut line yet.")
+        self.cut_lbl = QLabel(tr("No cut line yet."))
         self.cut_lbl.setWordWrap(True)
         row.addWidget(draw)
         row.addWidget(historic)
         row.addWidget(self.cut_lbl, 1)
         self.lay.addLayout(row)
-        tip = QLabel("Select the parcel FIRST, then Draw Cut Line: both ends of the line must land on "
+        tip = QLabel(tr("Select the parcel FIRST, then Draw Cut Line: both ends of the line must land on "
                      "that parcel's own boundary (anywhere along a side, not only at an existing corner "
                      "- click near the edge and it snaps onto it).\n\n"
                      "A straight line all the way across makes two pieces. To cut a square or a section "
@@ -462,7 +463,7 @@ class SplitWindow(_EditWindow):
                      "They are joined into the one cut, and a side that already lies on the outside line "
                      "is not drawn again.\n\n"
                      "To split by a deed's calls instead, enter or paste them in Traverse, select the "
-                     "parent parcel, and press Split Selected Parcel there.")
+                     "parent parcel, and press Split Selected Parcel there."))
         tip.setWordWrap(True)
         tip.setStyleSheet("color: palette(mid);")
         self.lay.addWidget(tip)
@@ -499,7 +500,7 @@ class SplitWindow(_EditWindow):
         self.hist_band.reset(Qgis.GeometryType.Line)
         if fab is None or geom is None or geom.isEmpty():
             if not self._hist:
-                self.cut_lbl.setText("Select one parcel first.")
+                self.cut_lbl.setText(tr("Select one parcel first."))
             return
         for feat in E.historic_lines_in(fab, geom):
             g = feat.geometry()
@@ -518,9 +519,9 @@ class SplitWindow(_EditWindow):
             return
         n = len(self._candidates)
         if n:
-            self.cut_lbl.setText("%d old line(s) in this parcel. Click the sides to use." % n)
+            self.cut_lbl.setText(tr("%d old line(s) in this parcel. Click the sides to use.") % n)
         else:
-            self.cut_lbl.setText("No old lines in this parcel.")
+            self.cut_lbl.setText(tr("No old lines in this parcel."))
 
     def _drawn(self, pts):
         self._hist = []
@@ -528,7 +529,7 @@ class SplitWindow(_EditWindow):
         self.cut = QgsGeometry.fromPolylineXY(pts)
         self.show_line([self.cut])
         length = self.cut.length()
-        self.cut_lbl.setText("Cut line: %d point(s), %.2f ft." % (len(pts), length))
+        self.cut_lbl.setText(tr("Cut line: %d point(s), %.2f ft.") % (len(pts), length))
         self.iface.actionPan().trigger()
 
     def _historic_picked(self, feat):
@@ -543,7 +544,7 @@ class SplitWindow(_EditWindow):
 
     def _show_historic(self):
         if not self._hist:
-            self.cut_lbl.setText("No old lines picked.")
+            self.cut_lbl.setText(tr("No old lines picked."))
             self.band.reset(Qgis.GeometryType.Line)
             return
         fab = self.manager.active
@@ -552,10 +553,10 @@ class SplitWindow(_EditWindow):
             joined = E.join_lines(geoms, fab.tolerance if fab is not None else 0.01)
         except E.EditError as e:
             self.show_line(geoms)
-            self.cut_lbl.setText("%d old line(s). %s" % (len(self._hist), e))
+            self.cut_lbl.setText(tr("%d old line(s). %s") % (len(self._hist), e))
             return
         self.show_line([joined])
-        self.cut_lbl.setText("%d old line(s), joined into one cut." % len(self._hist))
+        self.cut_lbl.setText(tr("%d old line(s), joined into one cut.") % len(self._hist))
 
     def apply(self, fab, record):
         sel = self.selected()
@@ -576,7 +577,7 @@ class SplitWindow(_EditWindow):
         self._hist = []
         self._candidates = []
         self.hist_band.reset(Qgis.GeometryType.Line)
-        self.cut_lbl.setText("No cut line yet.")
+        self.cut_lbl.setText(tr("No cut line yet."))
 
     def release_tools(self):
         if self.canvas.mapTool() in (self.tool, self.hist_tool):
@@ -596,9 +597,9 @@ class DivideWindow(_EditWindow):
         self.cuts = []
         form = QFormLayout()
         self.mode = QComboBox()
-        self.mode.addItem("Into equal areas", "equal_area")
-        self.mode.addItem("Into equal widths", "equal_width")
-        self.mode.addItem("Into pieces of a set area (rest is the remainder)", "area")
+        self.mode.addItem(tr("Into equal areas"), "equal_area")
+        self.mode.addItem(tr("Into equal widths"), "equal_width")
+        self.mode.addItem(tr("Into pieces of a set area (rest is the remainder)"), "area")
         self.count = QSpinBox()
         self.count.setRange(2, 500)
         self.count.setValue(2)
@@ -606,28 +607,28 @@ class DivideWindow(_EditWindow):
         self.area = QLineEdit()
         self.area.setPlaceholderText("e.g. 1.0")
         self.area_unit = QComboBox()
-        self.area_unit.addItem("acres", 43560.0)
-        self.area_unit.addItem("sq ft", 1.0)
+        self.area_unit.addItem(tr("acres"), 43560.0)
+        self.area_unit.addItem(tr("sq ft"), 1.0)
         arow.addWidget(self.area, 1)
         arow.addWidget(self.area_unit)
         brow = QHBoxLayout()
         self.bearing = QLineEdit("N 0-00-00 E")
-        self.bearing.setToolTip("Cut lines run in this direction, e.g. parallel to a side line")
-        pick = QPushButton("Pick a Line")
-        pick.setToolTip("Click a fabric line to cut parallel to it")
+        self.bearing.setToolTip(tr("Cut lines run in this direction, e.g. parallel to a side line"))
+        pick = QPushButton(tr("Pick a Line"))
+        pick.setToolTip(tr("Click a fabric line to cut parallel to it"))
         self.pick_tool = PickLineTool(self.canvas, lambda: self.manager.active)
         self.pick_tool.picked.connect(self._picked_line)
         pick.clicked.connect(lambda: self.canvas.setMapTool(self.pick_tool))
         brow.addWidget(self.bearing, 1)
         brow.addWidget(pick)
-        self.flip = QCheckBox("Start measuring from the other side")
-        form.addRow("Divide", self.mode)
-        form.addRow("Number of parts", self.count)
-        form.addRow("Area of each piece", arow)
-        form.addRow("Cut lines run", brow)
+        self.flip = QCheckBox(tr("Start measuring from the other side"))
+        form.addRow(tr("Divide"), self.mode)
+        form.addRow(tr("Number of parts"), self.count)
+        form.addRow(tr("Area of each piece"), arow)
+        form.addRow(tr("Cut lines run"), brow)
         form.addRow("", self.flip)
         self.lay.addLayout(form)
-        prev = QPushButton("Preview")
+        prev = QPushButton(tr("Preview"))
         prev.clicked.connect(self._preview)
         self.prev_lbl = QLabel()
         self.prev_lbl.setWordWrap(True)
@@ -700,7 +701,7 @@ class DivideWindow(_EditWindow):
         self.cuts = cuts
         self.show_line([QgsGeometry.fromPolylineXY([QgsPointXY(*p) for p in c]) for c in inside])
         areas = sorted((g.area() for g in pieces), reverse=True)
-        self.prev_lbl.setText("%d pieces: %s" % (len(areas), ", ".join(
+        self.prev_lbl.setText(tr("%d pieces: %s") % (len(areas), ", ".join(
             "%.3f ac" % (a / 43560.0) for a in areas)))
 
     def apply(self, fab, record):
@@ -729,12 +730,12 @@ class MergeWindow(_EditWindow):
         super().__init__(iface, manager, parent)
         form = QFormLayout()
         self.number = QComboBox()
-        form.addRow("Merged parcel number", self.number)
-        self.apart = QCheckBox("Join parcels that don't touch (one multi-polygon parcel)")
+        form.addRow(tr("Merged parcel number"), self.number)
+        self.apart = QCheckBox(tr("Join parcels that don't touch (one multi-polygon parcel)"))
         fab = manager.active
         if fab is not None and not fab.multipart:
             self.apart.setEnabled(False)
-            self.apart.setToolTip("Turn on multi-polygon parcels in Fabric Settings first")
+            self.apart.setToolTip(tr("Turn on multi-polygon parcels in Fabric Settings first"))
         form.addRow("", self.apart)
         self.lay.addLayout(form)
         self.fate = QLabel()
@@ -747,10 +748,10 @@ class MergeWindow(_EditWindow):
         if not hasattr(self, "number"):
             return
         self.number.clear()
-        self.number.addItem("New number (next unused)", None)
+        self.number.addItem(tr("New number (next unused)"), None)
         for f in self.selected():
             if f["ParcelNumber"]:
-                self.number.addItem("Keep %s" % f["ParcelNumber"], str(f["ParcelNumber"]))
+                self.number.addItem(tr("Keep %s") % f["ParcelNumber"], str(f["ParcelNumber"]))
 
     def apply(self, fab, record):
         sel = self.selected()
@@ -762,7 +763,7 @@ class MergeWindow(_EditWindow):
         if res is None or res.issues:
             return
         QMessageBox.information(self.iface.mainWindow(), self.TITLE,
-                                "Merge succeeded. %s %s" % (res.summary(), self._where()))
+                                tr("Merge succeeded. %s %s") % (res.summary(), self._where()))
         self.close()
 
 
@@ -794,20 +795,20 @@ class CopyParallelWindow(_EditWindow):
         super().__init__(iface, manager, parent)
         form = QFormLayout()
         self.dist = QLineEdit("10")
-        self.dist.setToolTip("Feet, or add m / ch / rd")
+        self.dist.setToolTip(tr("Feet, or add m / ch / rd"))
         self.side = QComboBox()
-        self.side.addItem("Right of each line's direction", "right")
-        self.side.addItem("Left of each line's direction", "left")
+        self.side.addItem(tr("Right of each line's direction"), "right")
+        self.side.addItem(tr("Left of each line's direction"), "left")
         self.target = QComboBox()
         fab = manager.active
         if fab is not None:
             self.target.addItems(fab.parcel_types + ["Connections"])
             self.target.setCurrentText("Connections")
-        form.addRow("Offset", self.dist)
-        form.addRow("Side", self.side)
-        form.addRow("Copies go to", self.target)
+        form.addRow(tr("Offset"), self.dist)
+        form.addRow(tr("Side"), self.side)
+        form.addRow(tr("Copies go to"), self.target)
         self.lay.addLayout(form)
-        prev = QPushButton("Preview")
+        prev = QPushButton(tr("Preview"))
         prev.clicked.connect(self._preview)
         self.lay.addWidget(prev)
         self._finish_ui()
@@ -856,68 +857,68 @@ class SubdivideWindow(_EditWindow):
         form = QFormLayout()
         frow = QHBoxLayout()
         self.frontage = QLineEdit("N 90-00-00 E")
-        self.frontage.setToolTip("Bearing of the street frontage; lot lines run square to it")
-        pick = QPushButton("Pick Frontage Line")
+        self.frontage.setToolTip(tr("Bearing of the street frontage; lot lines run square to it"))
+        pick = QPushButton(tr("Pick Frontage Line"))
         self.pick_tool = PickLineTool(self.canvas, lambda: self.manager.active)
         self.pick_tool.picked.connect(self._picked)
         pick.clicked.connect(lambda: self.canvas.setMapTool(self.pick_tool))
         frow.addWidget(self.frontage, 1)
         frow.addWidget(pick)
-        form.addRow("Frontage runs", frow)
+        form.addRow(tr("Frontage runs"), frow)
         srow = QHBoxLayout()
         self.subdiv = QLineEdit()
-        self.subdiv.setPlaceholderText("Subdivision name")
+        self.subdiv.setPlaceholderText(tr("Subdivision name"))
         self.block = QLineEdit()
-        self.block.setPlaceholderText("Block")
+        self.block.setPlaceholderText(tr("Block"))
         self.lot_start = QSpinBox()
         self.lot_start.setRange(1, 9999)
         self.lot_start.setValue(1)
         srow.addWidget(self.subdiv, 2)
-        srow.addWidget(QLabel("Block"))
+        srow.addWidget(QLabel(tr("Block")))
         srow.addWidget(self.block)
-        srow.addWidget(QLabel("First lot"))
+        srow.addWidget(QLabel(tr("First lot")))
         srow.addWidget(self.lot_start)
-        form.addRow("Subdivision", srow)
+        form.addRow(tr("Subdivision"), srow)
         lrow = QHBoxLayout()
-        self.by_width = QRadioButton("Lots")
-        self.by_count = QRadioButton("or")
+        self.by_width = QRadioButton(tr("Lots"))
+        self.by_count = QRadioButton(tr("or"))
         g = QButtonGroup(self)
         g.addButton(self.by_width)
         g.addButton(self.by_count)
         self.by_width.setChecked(True)
         self.width = QLineEdit("100")
-        self.width.setToolTip("Frontage of each lot (feet); the rest is the remainder lot")
+        self.width.setToolTip(tr("Frontage of each lot (feet); the rest is the remainder lot"))
         self.count = QSpinBox()
         self.count.setRange(2, 500)
         self.count.setValue(4)
         lrow.addWidget(self.by_width)
         lrow.addWidget(self.width)
-        lrow.addWidget(QLabel("ft wide"))
+        lrow.addWidget(QLabel(tr("ft wide")))
         lrow.addWidget(self.by_count)
         lrow.addWidget(self.count)
-        lrow.addWidget(QLabel("lots of equal frontage"))
+        lrow.addWidget(QLabel(tr("lots of equal frontage")))
         lrow.addStretch(1)
-        form.addRow("Lots", lrow)
-        self.double = QCheckBox("Lots on both sides (split the block front-to-back first)")
-        self.flip = QCheckBox("Start from the other end")
+        form.addRow(tr("Lots"), lrow)
+        self.double = QCheckBox(tr("Lots on both sides (split the block front-to-back first)"))
+        self.flip = QCheckBox(tr("Start from the other end"))
         form.addRow("", self.double)
         form.addRow("", self.flip)
         zrow = QHBoxLayout()
         self.min_area = QLineEdit("")
         self.min_area.setPlaceholderText("e.g. 0.5")
         self.min_unit = QComboBox()
-        self.min_unit.addItem("acres", 43560.0)
-        self.min_unit.addItem("sq ft", 1.0)
+        self.min_unit.addItem(tr("acres"), 43560.0)
+        self.min_unit.addItem(tr("sq ft"), 1.0)
         self.min_front = QLineEdit("")
         self.min_front.setPlaceholderText("e.g. 75")
-        zrow.addWidget(QLabel("Min area"))
+        zrow.addWidget(QLabel(tr("Min area")))
         zrow.addWidget(self.min_area)
         zrow.addWidget(self.min_unit)
-        zrow.addWidget(QLabel("Min frontage (ft)"))
+        zrow.addWidget(QLabel(tr("Min frontage (ft)")))
         zrow.addWidget(self.min_front)
-        form.addRow("Zoning", zrow)
+        form.addRow(tr("Zoning"), zrow)
         self.lay.addLayout(form)
-        prev = QPushButton("Preview")
+        prev = QPushButton(tr("Preview"))
         prev.clicked.connect(self._preview)
         self.lay.addWidget(prev)
         self.prev_lbl = QLabel()
@@ -999,8 +1000,8 @@ class SubdivideWindow(_EditWindow):
             rows.append("<tr><td>%d</td><td>%.3f</td><td>%.1f x %.1f</td><td style='color:%s'>%s</td></tr>" % (
                 start + i, g.area() / 43560.0, width, depth, "#b3261e" if fails else "#1b5e20",
                 ("too small: " + ", ".join(fails)) if fails else "ok"))
-        self.prev_lbl.setText("<b>%d lots</b>%s<table><tr><th>Lot</th><th>Acres</th><th>Width x depth</th>"
-                              "<th>Zoning</th></tr>%s</table>" % (
+        self.prev_lbl.setText(tr("<b>%d lots</b>%s<table><tr><th>Lot</th><th>Acres</th><th>Width x depth</th>"
+                              "<th>Zoning</th></tr>%s</table>") % (
                                   len(pieces), " - <span style='color:#b3261e'>%d fail zoning</span>" % bad
                                   if bad else "", "".join(rows)))
 

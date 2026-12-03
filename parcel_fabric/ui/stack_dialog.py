@@ -10,6 +10,7 @@ from qgis.PyQt.QtWidgets import (
 from ..core import edits as E
 from ..core import numbering as N
 from .edit_dialogs import new_record_for, pick_record_from_selection, records_of
+from ..i18n import tr
 
 
 class StackDialog(QDialog):
@@ -17,30 +18,30 @@ class StackDialog(QDialog):
         super().__init__(parent or iface.mainWindow())
         self.iface = iface
         self.manager = manager
-        self.setWindowTitle("Stacked Unit")
+        self.setWindowTitle(tr("Stacked Unit"))
         self.setMinimumWidth(460)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         lay = QVBoxLayout(self)
-        note = QLabel("Copies the selected parcel's polygon as another current parcel with its own "
+        note = QLabel(tr("Copies the selected parcel's polygon as another current parcel with its own "
                       "roll number. No new boundary lines are drawn. Build will not turn this copy "
-                      "into the land parcel. Building the same area again does not create another loop.")
+                      "into the land parcel. Building the same area again does not create another loop."))
         note.setWordWrap(True)
         lay.addWidget(note)
         rec_row = QHBoxLayout()
         self.rec_lbl = QLabel()
         self.rec_lbl.setWordWrap(True)
         rec_row.addWidget(self.rec_lbl, 1)
-        self.use_rec_btn = QPushButton("Use selected parcel's record")
-        self.use_rec_btn.setToolTip("Set the active record to the one that created the "
-                                    "selected parcel.")
+        self.use_rec_btn = QPushButton(tr("Use selected parcel's record"))
+        self.use_rec_btn.setToolTip(tr("Set the active record to the one that created the "
+                                    "selected parcel."))
         self.use_rec_btn.clicked.connect(
             lambda: pick_record_from_selection(self, self.manager,
                                                list(self.manager.active.parcels.getSelectedFeatures())
                                                if self.manager.active else []))
         rec_row.addWidget(self.use_rec_btn)
-        self.new_rec_btn = QPushButton("New Record...")
-        self.new_rec_btn.setToolTip("File the plat, deed or agreement behind this edit (book, page, "
-                                    "and a scan or link), and make it the active record.")
+        self.new_rec_btn = QPushButton(tr("New Record..."))
+        self.new_rec_btn.setToolTip(tr("File the plat, deed or agreement behind this edit (book, page, "
+                                    "and a scan or link), and make it the active record."))
         self.new_rec_btn.clicked.connect(lambda: new_record_for(self, self.manager))
         rec_row.addWidget(self.new_rec_btn)
         lay.addLayout(rec_row)
@@ -51,12 +52,12 @@ class StackDialog(QDialog):
         self._refresh_record_ui()
         form = QFormLayout()
         self.number = QLineEdit()
-        self.number.setPlaceholderText("Roll parcel ID")
+        self.number.setPlaceholderText(tr("Roll parcel ID"))
         self.kind = QComboBox()
-        self.kind.addItem("Condo", "condo")
-        self.kind.addItem("Common area", "common")
-        form.addRow("Parcel number", self.number)
-        form.addRow("Kind", self.kind)
+        self.kind.addItem(tr("Condo"), "condo")
+        self.kind.addItem(tr("Common area"), "common")
+        form.addRow(tr("Parcel number"), self.number)
+        form.addRow(tr("Kind"), self.kind)
         lay.addLayout(form)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Apply | QDialogButtonBox.StandardButton.Close)
         bb.button(QDialogButtonBox.StandardButton.Apply).clicked.connect(self._apply)
@@ -67,10 +68,10 @@ class StackDialog(QDialog):
         fab = self.manager.active
         rec = self.manager.active_record() if fab is not None else None
         if rec is None:
-            self.rec_lbl.setText("<span style='color:#b3261e'>No active record - set one in the "
-                                 "Records panel first.</span>")
+            self.rec_lbl.setText(tr("<span style='color:#b3261e'>No active record - set one in the "
+                                 "Records panel first.</span>"))
         else:
-            self.rec_lbl.setText("Edits will belong to record <b>%s</b>." % (rec["Name"] or rec["GlobalID"]))
+            self.rec_lbl.setText(tr("Edits will belong to record <b>%s</b>.") % (rec["Name"] or rec["GlobalID"]))
         sel = list(fab.parcels.getSelectedFeatures()) if fab is not None else []
         self.use_rec_btn.setEnabled(bool(fab is not None and records_of(fab, sel)))
 
@@ -80,7 +81,7 @@ class StackDialog(QDialog):
             return
         sel = list(fab.parcels.getSelectedFeatures())
         if len(sel) != 1:
-            QMessageBox.warning(self, self.windowTitle(), "Select the one land parcel to stack a unit on.")
+            QMessageBox.warning(self, self.windowTitle(), tr("Select the one land parcel to stack a unit on."))
             return
         try:
             res = E.add_stacked_unit(fab, sel[0], self.number.text(), self.kind.currentData(),
@@ -92,5 +93,5 @@ class StackDialog(QDialog):
             QMessageBox.critical(self, self.windowTitle(), str(e))
             return
         self.iface.mapCanvas().refresh()
-        self.iface.messageBar().pushSuccess("Parcel Fabric", res.summary())
+        self.iface.messageBar().pushSuccess(tr("Parcel Fabric"), res.summary())
         self.number.clear()

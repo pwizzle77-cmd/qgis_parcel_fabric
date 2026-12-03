@@ -135,17 +135,17 @@ def _ring_from(lines, chain):
 
 def build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle = None,
                   new_record=None, number=True, adopt=None, within=None, session=None,
-                  groups=None, outline=None):
+                  groups=None, outline=None, adopt_lines=None):
     """Build parcels of one type."""
     from . import drafts
     with drafts.editing_view(fabric, new_record or record_gid):
         return _build_parcels(fabric, ptype, record_gid, extent, new_record, number, adopt,
-                              within, session, groups, outline)
+                              within, session, groups, outline, adopt_lines)
 
 
 def _build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle = None,
                    new_record=None, number=True, adopt=None, within=None, session=None,
-                   groups=None, outline=None):
+                   groups=None, outline=None, adopt_lines=None):
     """Build parcels of one type.
 
     ``new_record`` stamps new parcels (default: the build's record).
@@ -157,12 +157,14 @@ def _build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle 
     ``within`` (QgsGeometry) limits the build to loops inside it.
     ``outline`` (a polygon) adds the lines on it to the build, whoever created
     them: a parcel can be closed by its neighbours' lines.
+    ``adopt_lines`` rebuilds only the parcels identified by their original boundary line IDs.
     """
     from . import drafts
     rep = BuildReport()
     hold_record = new_record or record_gid
     adopt = {fid: list(p) if isinstance(p, (list, tuple)) else [p] for fid, p in (adopt or {}).items()}
-    adopt_ids = set(adopt)
+    adopt_lines = None if adopt_lines is None else dict(adopt_lines)
+    adopt_ids = set(adopt) | set((adopt_lines or {}).values())
     groups = list(groups or [])
     line_lyr = fabric.lines
     parcel_lyr = fabric.parcels
@@ -256,14 +258,7 @@ def _build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle 
         ring = QgsGeometry(fpoly.exteriorRing().clone())
         fbox = face.boundingBox()
         fbox.grow(tol * 2)
-        bnd = []
-        for fid, d in lines.items():
-            if not d["seg"].boundingBox().intersects(fbox):
-                continue
-            if _on(ring, d["start"], tol) and _on(ring, d["end"], tol):
-                mid = d["seg"].interpolate(d["len"] / 2.0).asPoint()
-                if _on(ring, (mid.x(), mid.y()), tol):
-                    bnd.append(fid)
+        bnd = _boundary_lines(ring, fbox, lines, tol)
         owner = None
         if within is None and not any(fid in scope_ids for fid in bnd):
             owner = next((fid for fid, polys in multi.items() if any(_same(face, p, tol) for p in polys)), None)
@@ -313,7 +308,16 @@ def _build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle 
 
     # ---- which parcel does each loop belong to --------------------------------
     old, new = {}, {}           # parcel fid -> [feature, kind, loops]; key -> loops
+    matched = []
     for k, loop in enumerate(found):
+        if adopt_lines is not None:
+            fid = adopt_lines.pop(frozenset(line_id for line_id, _rev in loop.chain), None)
+            if fid is not None:
+                if fid not in old:
+                    old[fid] = [parcel_lyr.getFeature(fid), "same", []]
+                old[fid][2].append(loop)
+                matched.append(loop)
+            continue
         target = kind = None
         for fid, pts in adopt.items():
             rest = [p for p in pts if not loop.face.contains(p)]
@@ -341,6 +345,11 @@ def _build_parcels(fabric: Fabric, ptype, record_gid=None, extent: QgsRectangle 
                 "Retire the parent once the split is done." % (target["Name"] or target.id()),
                 loop.pos.x(), loop.pos.y(), parcel_lyr.id(), target.id()))
         new[("loop", k)] = [loop]
+
+    if adopt_lines is not None:
+        if adopt_lines:
+            raise RuntimeError("The adjusted lines no longer close the same parcel boundaries.")
+        found = matched
 
     for fid, (target, kind, loops) in old.items():
         polys, kept = [lp.poly for lp in loops], []
@@ -500,6 +509,18 @@ def _snap_ends(lines, tol):
 
 def _on(ring_geom, xy, tol):
     return ring_geom.distance(QgsGeometry.fromPointXY(QgsPointXY(xy[0], xy[1]))) <= tol
+
+
+def _boundary_lines(ring, box, lines, tol):
+    result = []
+    for fid, line in lines.items():
+        if not line["seg"].boundingBox().intersects(box):
+            continue
+        if _on(ring, line["start"], tol) and _on(ring, line["end"], tol):
+            mid = line["seg"].interpolate(line["len"] / 2.0).asPoint()
+            if _on(ring, (mid.x(), mid.y()), tol):
+                result.append(fid)
+    return result
 
 
 def _union_rect(a, b):

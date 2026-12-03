@@ -7,6 +7,7 @@ from qgis.PyQt.QtWidgets import (
 
 from ..core import ai_service as AI
 from ..core import ollama
+from ..i18n import tr
 
 
 class AISettingsWidget(QWidget):
@@ -19,7 +20,7 @@ class AISettingsWidget(QWidget):
         for key, (label, _) in AI.PROVIDERS.items():
             self.provider.addItem(label, key)
         self.url = QLineEdit()
-        self.url.setPlaceholderText("API base URL, e.g. https://service.example/v1")
+        self.url.setPlaceholderText(tr("API base URL, e.g. https://service.example/v1"))
         self.auth = QgsAuthConfigSelect(self)
         self.auth.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.ocr_model, self.llm_model = QComboBox(), QComboBox()
@@ -28,22 +29,22 @@ class AISettingsWidget(QWidget):
             combo.setMinimumContentsLength(22)
         self.notice = QLabel()
         self.notice.setWordWrap(True)
-        intro = QLabel("These settings belong to your QGIS profile, not the shared fabric. "
-                       "Page reading needs a vision model; description/call extraction needs a chat model.")
+        intro = QLabel(tr("These settings belong to your QGIS profile, not the shared fabric. "
+                       "Page reading needs a vision model; description/call extraction needs a chat model."))
         intro.setWordWrap(True)
-        key_tip = QLabel("For an API key, create/select a QGIS Basic authentication configuration: "
+        key_tip = QLabel(tr("For an API key, create/select a QGIS Basic authentication configuration: "
                          "set Username to api-key and put the key in Password. QGIS encrypts the credential "
-                         "and may ask for its master password. Leave empty for servers without authentication.")
+                         "and may ask for its master password. Leave empty for servers without authentication."))
         key_tip.setWordWrap(True)
-        find = QPushButton("Find Models / Test Connection")
+        find = QPushButton(tr("Find Models / Test Connection"))
         find.clicked.connect(self._find_models)
         form.addRow(intro)
-        form.addRow("Service", self.provider)
-        form.addRow("API base URL", self.url)
-        form.addRow("API credentials", self.auth)
+        form.addRow(tr("Service"), self.provider)
+        form.addRow(tr("API base URL"), self.url)
+        form.addRow(tr("API credentials"), self.auth)
         form.addRow(key_tip)
-        form.addRow("Page-reading model", self.ocr_model)
-        form.addRow("Description / calls model", self.llm_model)
+        form.addRow(tr("Page-reading model"), self.ocr_model)
+        form.addRow(tr("Description / calls model"), self.llm_model)
         form.addRow(find)
         form.addRow(self.notice)
         self.provider.setCurrentIndex(self.provider.findData(AI.load(QgsSettings())["provider"]))
@@ -84,7 +85,7 @@ class AISettingsWidget(QWidget):
         try:
             models = AI.client(self.values()).list_models()
         except AI.AIError as error:
-            QMessageBox.warning(self, "AI Services", str(error))
+            QMessageBox.warning(self, tr("AI Services"), str(error))
             return
         for combo, prefs in ((self.ocr_model, ("deepseek-ocr", "qwen2.5vl", "gemma4")),
                              (self.llm_model, ("qwen2.5vl", "gemma4", "qwen2.5-coder"))):
@@ -93,8 +94,8 @@ class AISettingsWidget(QWidget):
             combo.addItems(models)
             combo.setCurrentText(previous or (ollama.pick(models, *prefs)
                                              if self._current == "ollama" else ""))
-        QMessageBox.information(self, "AI Services", "Connected. Found %d model(s). "
-                                "Choose models with the capabilities you need, or type their IDs." % len(models))
+        QMessageBox.information(self, tr("AI Services"), tr("Connected. Found %d model(s). "
+                                "Choose models with the capabilities you need, or type their IDs.") % len(models))
 
     def save(self):
         values = self.values()

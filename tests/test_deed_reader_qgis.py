@@ -248,40 +248,37 @@ class DeedReaderQgisTests(unittest.TestCase):
         dialog.fabric.update_record = Mock()
         dialog.reviewed.setChecked(True)
         dialog._accept()
-        dialog.fabric.update_record.assert_called_once_with('test-record', doc_url=dialog.path.text())
+        dialog.fabric.update_record.assert_called_once_with(
+            'test-record', doc_url=dialog.path.text(), doc_hash=None)
         dialog.fabric.update_record.reset_mock()
         record['QPF_DocumentURL'] = 'existing.pdf'
         dialog._attach_to_record()
         dialog.fabric.update_record.assert_not_called()
         dialog.deleteLater()
 
-    def test_hosted_settings_do_not_require_authentication_to_read_text_pdf(self):
-        dialog = self.dialog()
-        dialog.ai_config.update(provider='openai', url='https://api.openai.com/v1', authcfg='locked-key')
-        dialog.path.setText(str(self.pdf()))
-        with patch.object(dialog, '_client', side_effect=AssertionError('A text PDF needs no AI key')):
-            dialog._run = lambda label, work, done: done(work(None))
-            dialog._read()
-        self.assertIn('North 45 East', dialog.deed_text.toPlainText())
-        dialog.deleteLater()
-
-    def test_hosted_scan_uses_vision_model_and_preserves_review_gate(self):
+    def test_hosted_pdf_uses_vision_model_even_with_embedded_text(self):
         from unittest.mock import Mock
-        dialog = self.dialog()
-        dialog.ai_config.update(provider='custom', url='https://example.com/v1')
-        dialog.ocr_model.setCurrentText('configured-vision')
-        dialog.path.setText(str(self.pdf(True)))
-        client = Mock()
-        client.chat.return_value = DESCRIPTION
-        task = SimpleNamespace(isCanceled=lambda: False, setProgress=lambda value: None)
-        with patch.object(dialog, '_client', return_value=client):
-            dialog._run = lambda label, work, done: done(work(task))
-            dialog._read()
-        self.assertEqual(client.chat.call_args.args[0], 'configured-vision')
-        self.assertEqual(len(client.chat.call_args.args[2]), 1)
-        self.assertEqual(len(dialog.courses), 4)
-        self.assertFalse(dialog.load_btn.isEnabled())
-        dialog.deleteLater()
+
+        for scanned in (False, True):
+            with self.subTest(scanned=scanned):
+                dialog = self.dialog()
+                dialog.ai_config.update(provider='custom', url='https://example.com/v1')
+                dialog.ocr_model.setCurrentText('configured-vision')
+                dialog.path.setText(str(self.pdf(scanned)))
+                client = Mock()
+                client.chat.return_value = DESCRIPTION
+                task = SimpleNamespace(isCanceled=lambda: False, setProgress=lambda value: None)
+                with patch.object(dialog, '_client', return_value=client):
+                    dialog._run = lambda label, work, done: done(work(task))
+                    dialog._read()
+                client.chat.assert_called_once()
+                model, _prompt, images = client.chat.call_args.args
+                self.assertEqual(model, 'configured-vision')
+                self.assertEqual(len(images), 1)
+                self.assertFalse(QImage.fromData(base64.b64decode(images[0])).isNull())
+                self.assertEqual(len(dialog.courses), 4)
+                self.assertFalse(dialog.load_btn.isEnabled())
+                dialog.deleteLater()
 
 
 if __name__ == '__main__':

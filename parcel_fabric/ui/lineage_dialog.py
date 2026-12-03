@@ -11,6 +11,7 @@ from qgis.PyQt.QtWidgets import (
 from ..core import lineage as L
 from ..core.fabric import quote
 from ..core.parcel_numbers import unfiltered
+from ..i18n import tr
 
 GID = Qt.ItemDataRole.UserRole
 
@@ -23,17 +24,17 @@ class LineageDialog(QDialog):
         self.fabric = manager.active
         self.gid = None
         self.truncated = False
-        self.setWindowTitle("Parcel Lineage")
+        self.setWindowTitle(tr("Parcel Lineage"))
         self.resize(560, 520)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         lay = QVBoxLayout(self)
         row = QHBoxLayout()
         self.find = QLineEdit()
-        self.find.setPlaceholderText("Parcel number (current or retired)")
+        self.find.setPlaceholderText(tr("Parcel number (current or retired)"))
         self.find.returnPressed.connect(self._find)
-        go = QPushButton("Show")
+        go = QPushButton(tr("Show"))
         go.clicked.connect(self._find)
-        sel = QPushButton("Use Selected Parcel")
+        sel = QPushButton(tr("Use Selected Parcel"))
         sel.clicked.connect(self._from_selection)
         row.addWidget(self.find, 1)
         row.addWidget(go)
@@ -43,12 +44,12 @@ class LineageDialog(QDialog):
         self.head.setWordWrap(True)
         lay.addWidget(self.head)
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Parcel", "How", "Record"])
+        self.tree.setHeaderLabels([tr("Parcel"), tr("How"), tr("Record")])
         self.tree.setColumnWidth(0, 220)
         self.tree.itemDoubleClicked.connect(self._zoom)
         lay.addWidget(self.tree, 1)
         ex = QHBoxLayout()
-        ex.addWidget(QLabel("Export"))
+        ex.addWidget(QLabel(tr("Export")))
         for text, slot in (("CSV...", self._csv), ("Chart (DOT)...", self._dot),
                            ("Printable page...", self._html)):
             b = QPushButton(text)
@@ -64,7 +65,7 @@ class LineageDialog(QDialog):
         sel = list(self.fabric.parcels.getSelectedFeatures())
         if len(sel) != 1:
             if not quiet:
-                QMessageBox.information(self, "Lineage", "Select one parcel in the Parcels layer.")
+                QMessageBox.information(self, tr("Lineage"), tr("Select one parcel in the Parcels layer."))
             return
         self.show_gid(sel[0]["GlobalID"])
 
@@ -76,24 +77,24 @@ class LineageDialog(QDialog):
         for f in unfiltered(self.fabric.parcels).getFeatures(req):
             self.show_gid(f["GlobalID"])
             return
-        QMessageBox.information(self, "Lineage", "No parcel has number %s." % num)
+        QMessageBox.information(self, tr("Lineage"), tr("No parcel has number %s.") % num)
 
     def show_gid(self, gid):
         self.gid = gid
         L.clear_cache()
         i = L.parcel_info(self.fabric, gid)
-        self.head.setText("<b>%s</b> %s &nbsp; <span style='color:gray'>%s, created by %s%s</span>" % (
+        self.head.setText(tr("<b>%s</b> %s &nbsp; <span style='color:gray'>%s, created by %s%s</span>") % (
             i["number"] or "(no number)", i["name"], i["type"], i["record"] or "?",
             ", retired" if i["retired"] else ""))
         self.up, up_trunc = L.walk(self.fabric, gid, up=True)
         self.down, down_trunc = L.walk(self.fabric, gid, up=False)
         self.truncated = up_trunc or down_trunc
         if self.truncated:
-            self.head.setText(self.head.text() + "<br><span style='color:#a00'>INCOMPLETE: this "
-                              "parcel's history is larger than shown below.</span>")
+            self.head.setText(self.head.text() + tr("<br><span style='color:#a00'>INCOMPLETE: this "
+                              "parcel's history is larger than shown below.</span>"))
         self.tree.clear()
         for title, edges, up in (("Came from", self.up, True), ("Became", self.down, False)):
-            top = QTreeWidgetItem([title + (" (none)" if not edges else ""), "", ""])
+            top = QTreeWidgetItem([title + (tr(" (none)") if not edges else ""), "", ""])
             self.tree.addTopLevelItem(top)
             self._grow(top, gid, edges, up, {gid})
             top.setExpanded(True)
@@ -127,7 +128,7 @@ class LineageDialog(QDialog):
 
     def _ask(self, title, filt):
         if not self.gid:
-            QMessageBox.information(self, "Lineage", "Show a parcel first.")
+            QMessageBox.information(self, tr("Lineage"), tr("Show a parcel first."))
             return None
         name = (L.parcel_info(self.fabric, self.gid)["number"] or "lineage").replace("/", "-")
         p, _ = QFileDialog.getSaveFileName(self, title, name, filt)

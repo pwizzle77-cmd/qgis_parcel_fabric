@@ -6,20 +6,19 @@ import math
 from dataclasses import dataclass, field
 
 from qgis.core import (
-    QgsCompoundCurve,
     QgsFeature,
     QgsFeatureRequest,
     QgsField,
     QgsGeometry,
-    QgsPoint,
     QgsPointXY,
     QgsRectangle,
     QgsVectorLayer,
 )
 
 from . import lsa
-from .build import _ends, _single_curve, build_parcels
-from .fabric import CURRENT, EditSession, Fabric, quote
+from .build import _boundary_lines, _ends, _single_curve, build_parcels
+from .fabric import CURRENT, EditSession, Fabric, quote, type_expr
+from .geomio import parts_of
 from .schema import _mt
 
 SOURCE_FACTOR = {"Measured": 0.5, "Record": 1.0, "Computed": 3.0, "Estimated": 10.0}
@@ -39,6 +38,13 @@ def _num(v):
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+def _control_mode(point):
+    constraint = _num(point["AdjustmentConstraint"])
+    if _num(point["IsFixed"]) == 1 or constraint == 1:
+        return lsa.FIXED
+    return lsa.WEIGHTED if constraint == 2 else lsa.FREE
 
 
 def collect(fabric, scope, record_gid=None, extent=None, parcel_feats=None, use_control=True,
@@ -87,21 +93,31 @@ def collect(fabric, scope, record_gid=None, extent=None, parcel_feats=None, use_
     net.extent = box
     # fabric points around the lines, on a grid for quick lookup
     cell = max(tol, 1e-6)
+    visible = QgsFeatureRequest().setFilterRect(box).setFilterExpression(CURRENT)
+    # A surveyed control can lie outside the view of the original linework.
+    anchors = QgsFeatureRequest().setFilterExpression(
+        f'{CURRENT} AND ("IsFixed" = 1 OR "AdjustmentConstraint" IN (1, 2)) '
+        f'AND "X" BETWEEN {box.xMinimum()} AND {box.xMaximum()} '
+        f'AND "Y" BETWEEN {box.yMinimum()} AND {box.yMaximum()}')
+    points = {p.id(): p for p in fabric.points.getFeatures(visible)}
+    points.update((p.id(), p) for p in fabric.points.getFeatures(anchors))
     grid = {}
-    pmap = {}
-    for p in fabric.points.getFeatures(QgsFeatureRequest().setFilterRect(box).setFilterExpression(CURRENT)):
+    for p in points.values():
         q = p.geometry().asPoint()
-        grid.setdefault((round(q.x() / cell), round(q.y() / cell)), []).append(p)
-        pmap[p.id()] = p
+        x, y = q.x(), q.y()
+        if _control_mode(p) != lsa.FREE:
+            anchor_x, anchor_y = _num(p["X"]), _num(p["Y"])
+            if all(v is not None and math.isfinite(v) for v in (anchor_x, anchor_y)):
+                x, y = anchor_x, anchor_y
+        grid.setdefault((math.floor(x / cell), math.floor(y / cell)), []).append((p, x, y))
 
     def point_at(xy):
-        kx, ky = round(xy[0] / cell), round(xy[1] / cell)
+        kx, ky = math.floor(xy[0] / cell), math.floor(xy[1] / cell)
         best = None
         for dx in (-1, 0, 1):
             for dy in (-1, 0, 1):
-                for p in grid.get((kx + dx, ky + dy), ()):
-                    q = p.geometry().asPoint()
-                    d = math.hypot(q.x() - xy[0], q.y() - xy[1])
+                for p, x, y in grid.get((kx + dx, ky + dy), ()):
+                    d = math.hypot(x - xy[0], y - xy[1])
                     if d <= tol and (best is None or d < best[0]):
                         best = (d, p)
         return best[1] if best else None
@@ -132,13 +148,8 @@ def collect(fabric, scope, record_gid=None, extent=None, parcel_feats=None, use_
             if p.id() in net.points:
                 continue
             q = p.geometry().asPoint()
-            mode, sd = lsa.FREE, 0.05
-            if use_control:
-                cons = int(_num(p["AdjustmentConstraint"]) or 0)
-                if _num(p["IsFixed"]) == 1 or cons == 1:
-                    mode = lsa.FIXED
-                elif cons == 2:
-                    mode, sd = lsa.WEIGHTED, _num(p["QPF_StdDevXY"]) or 0.05
+            mode = _control_mode(p) if use_control else lsa.FREE
+            sd = (_num(p["QPF_StdDevXY"]) or 0.05) if mode == lsa.WEIGHTED else 0.05
             net.points[p.id()] = lsa.Point(p.id(), q.x(), q.y(), mode, sd)
     return net
 
@@ -243,47 +254,112 @@ def _moved_geometry(geom, new_start, new_end):
     curve = _single_curve(geom)
     s, e = _ends(curve)
     tf = _similarity(s, e, new_start, new_end)
-    cc = QgsCompoundCurve()
-    parts = [curve.curveAt(i) for i in range(curve.nCurves())] if isinstance(curve, QgsCompoundCurve) else [curve]
-    for part in parts:
-        c = part.clone()
-        for i in range(c.numPoints()):
-            p = c.pointN(i)
-            x, y = tf((p.x(), p.y()))
-            c.moveVertex(_vid(c, i), QgsPoint(x, y))
-        cc.addCurve(c)
-    return QgsGeometry(cc)
+    result = QgsGeometry(geom)
+    for i, point in enumerate(geom.vertices()):
+        x, y = tf((point.x(), point.y()))
+        point.setX(x)
+        point.setY(y)
+        if not result.moveVertex(point, i):
+            raise RuntimeError("Could not move a vertex of an adjusted line.")
+    return result
 
 
-def _vid(curve, i):
-    from qgis.core import QgsVertexId
-    return QgsVertexId(0, 0, i)
+def _linework(features):
+    lines = {}
+    for feature in features:
+        curve = _single_curve(feature.geometry())
+        if curve is not None and not curve.isEmpty():
+            segmentized = QgsGeometry(curve.segmentize())
+            start, end = _ends(curve)
+            lines[feature.id()] = {"seg": segmentized, "len": segmentized.length(),
+                                   "start": start, "end": end}
+    return lines
+
+
+def _parcel_boundaries(fabric, changed, extent):
+    """Identify existing parcel parts by their exterior line IDs before any moves."""
+    if not changed:
+        return {}
+    tol = fabric.tolerance
+    affected = {}
+    stack_field = fabric.parcels.fields().indexOf("QPF_Stack")
+    request = QgsFeatureRequest().setFilterRect(extent).setFilterExpression(CURRENT)
+    for parcel in fabric.parcels.getFeatures(request):
+        geom = parcel.geometry()
+        if geom.isNull() or geom.isEmpty() or parcel["IsSeed"] or (stack_field >= 0 and parcel[stack_field]):
+            continue
+        parts = [QgsGeometry(part.constGet().segmentize()) for part in parts_of(geom)]
+        if not any(_boundary_lines(QgsGeometry(part.constGet().boundary()),
+                                   part.boundingBox().buffered(tol * 2), changed, tol)
+                   for part in parts):
+            continue
+        ptype = parcel["ParcelType"]
+        boundaries = affected.setdefault(ptype, {})
+        for part in parts:
+            box = part.boundingBox().buffered(tol * 2)
+            request = QgsFeatureRequest().setFilterRect(box).setFilterExpression(
+                f"{CURRENT} AND {type_expr(ptype)}")
+            lines = _linework(fabric.lines.getFeatures(request))
+            ring = QgsGeometry(part.constGet().exteriorRing().clone())
+            key = frozenset(_boundary_lines(ring, box, lines, tol))
+            if not key or key in boundaries:
+                raise RuntimeError("Could not identify a unique original boundary for parcel %s."
+                                   % (parcel["ParcelNumber"] or parcel.id()))
+            boundaries[key] = parcel.id()
+            extent.combineExtentWith(box)
+    return affected
 
 
 def apply(fabric, net, res):
     """Move points and lines to the adjusted coordinates and rebuild parcels.
     Returns (points moved, lines changed, parcels rebuilt)."""
     moved = {k: pr for k, pr in res.points.items() if math.hypot(pr.dx, pr.dy) > 1e-6}
-    if not moved:
+    changed = []
+    old_parcel_lines = []
+    endpoints = set(moved)
+    for lyr, feat, a, b in net.lines.values():
+        pa, pb = res.points.get(a), res.points.get(b)
+        if pa is None or pb is None:
+            continue
+        start, end = _ends(_single_curve(feat.geometry()))
+        new_start, new_end = (pa.x, pa.y), (pb.x, pb.y)
+        if max(math.dist(start, new_start), math.dist(end, new_end)) > 1e-6:
+            changed.append((lyr, feat.id(), _moved_geometry(feat.geometry(), new_start, new_end)))
+            if lyr.id() == fabric.lines.id():
+                old_parcel_lines.append(feat)
+            endpoints.update((a, b))
+    if not moved and not changed:
         return 0, 0, 0
+    extent = QgsRectangle(net.extent)
+    boundaries = _parcel_boundaries(fabric, _linework(old_parcel_lines), extent)
     lyrs = [fabric.points, fabric.lines, fabric.connections]
-    nlines = 0
+    if boundaries:
+        lyrs.append(fabric.parcels)
+    rebuilt = 0
     with EditSession(lyrs, "Apply adjustment") as ed:
         for k, pr in moved.items():
-            ed.set_geometry(fabric.points, k, QgsGeometry(QgsPoint(pr.x, pr.y)))
-            ed.change(fabric.points, k, "X", pr.x)
-            ed.change(fabric.points, k, "Y", pr.y)
-        for (lid, fid), (lyr, feat, a, b) in net.lines.items():
-            if a not in moved and b not in moved:
-                continue
-            pa, pb = res.points.get(a), res.points.get(b)
-            ed.set_geometry(lyr, fid, _moved_geometry(feat.geometry(), (pa.x, pa.y), (pb.x, pb.y)))
-            nlines += 1
-    rebuilt = 0
-    for t in fabric.parcel_types:
-        rep = build_parcels(fabric, t, None, net.extent, number=False)
-        rebuilt += rep.rebuilt
-    return len(moved), nlines, rebuilt
+            geom = fabric.points.getFeature(k).geometry()
+            point = geom.vertexAt(0)
+            point.setX(pr.x)
+            point.setY(pr.y)
+            if not geom.moveVertex(point, 0):
+                raise RuntimeError("Could not move an adjusted fabric point.")
+            ed.set_geometry(fabric.points, k, geom)
+        # Once the lines have moved, the surveyed coordinates are also the linework anchors.
+        for k in endpoints:
+            pr = res.points[k]
+            ed.change(fabric.points, k, "X", float(pr.x))
+            ed.change(fabric.points, k, "Y", float(pr.y))
+        for lyr, fid, geom in changed:
+            ed.set_geometry(lyr, fid, geom)
+            extent.combineExtentWith(geom.boundingBox())
+        for ptype, owners in boundaries.items():
+            rep = build_parcels(fabric, ptype, extent=extent, number=False,
+                                session=ed, adopt_lines=owners)
+            if rep.rebuilt != len(set(owners.values())):
+                raise RuntimeError("The adjusted lines no longer close the same parcel boundaries.")
+            rebuilt += rep.rebuilt
+    return len(moved), len(changed), rebuilt
 
 
 def mark_control(fabric, point_fids, constraint=1, sd=None):

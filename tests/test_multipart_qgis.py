@@ -254,7 +254,9 @@ class MultipartTests(_Multi):
         self.traverse("Tax", courses(("N 0 E", 100), ("curve", "N 90 E", r, math.pi * r / 2, C.DIR_TANGENT),
                                      ("S 90 W", 100)), (X0 + 3000, Y0))
         build_parcels(self.fab, "Tax", rec)
-        f = self.join()
+        self.join()
+        self.fab.parcels.reload()
+        f, = self.now()
         self.assertTrue(f.geometry().constGet().hasCurvedSegments())
         self.assertAlmostEqual(f["CalculatedArea"], 30000 + math.pi * r * r / 4, places=1)
 

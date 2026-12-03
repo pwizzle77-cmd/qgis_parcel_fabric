@@ -175,12 +175,15 @@ def apply(fabric, record_id, drop_record):
         _server_commit(provider, source, schema, tables, sql)
     else:
         raise MistakeError("Remove mistake works on a GeoPackage, PostgreSQL or SQL Server fabric.")
+    from .parcel_numbers import drop_unfiltered
     for layer in (fabric.parcels, fabric.lines, fabric.points, fabric.connections,
                   fabric.records, fabric.lineage):
+        drop_unfiltered(layer)
         layer.reload()
     from .history import find_history_layer
     hist = find_history_layer(fabric)
     if hist is not None:
+        drop_unfiltered(hist)
         hist.reload()
     _rebuild(fabric, regrow, owners)
     return planned

@@ -780,7 +780,8 @@ def _merge_parcels(fabric, parents, record, keep_number=None, apart=False):
         raise EditError("A selected parcel is already retired (another editor may have just retired it).")
     ptype = types.pop()
     tol = fabric.tolerance
-    segs = [_seg(p.geometry()) for p in parents]
+    originals = [p.geometry() for p in parents]
+    segs = [_seg(g) for g in originals]
     bad = [p["ParcelNumber"] or p["Name"] or "#%d" % p.id()
           for p, s in zip(parents, segs) if not s.isGeosValid()]
     if bad:
@@ -821,7 +822,7 @@ def _merge_parcels(fabric, parents, record, keep_number=None, apart=False):
             union, polys = closed, closed_parts
     if union.isEmpty():
         raise EditError("Nothing was saved, because the merged parcel couldn't be built.")
-    geom = match_wkb_type(fabric.parcels, union)
+    geom = match_wkb_type(fabric.parcels, union, boundary_sources=originals)
     if geom is None or geom.isEmpty():
         raise EditError("Nothing was saved, because the merged parcel couldn't be built.")
     boundary = QgsGeometry(union.constGet().boundary())

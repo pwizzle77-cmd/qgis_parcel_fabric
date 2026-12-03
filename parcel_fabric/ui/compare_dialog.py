@@ -15,6 +15,7 @@ from qgis.PyQt.QtWidgets import (
 from ..core import compare as CMP
 from ..core import units as U
 from ..core.fabric import CURRENT, PROP_FABRIC
+from ..i18n import tr
 
 COLS = ["Parcel", "Existing", "Fabric ac", "Existing ac", "Area diff %", "Max offset ft",
         "Shift ft", "Shift bearing", "Overlap %"]
@@ -38,7 +39,7 @@ class CompareDialog(QDialog):
         self.manager = manager
         self.fabric = manager.active
         self.matches = []
-        self.setWindowTitle("Compare with Existing Parcels")
+        self.setWindowTitle(tr("Compare with Existing Parcels"))
         self.resize(820, 560)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         lay = QVBoxLayout(self)
@@ -56,25 +57,25 @@ class CompareDialog(QDialog):
         self.match_field.setLayer(self.ref.currentLayer())
         self.match_field.setField("")
         self.scope = QComboBox()
-        self.scope.addItem("Selected parcels", "selected")
-        self.scope.addItem("Parcels in the map view", "view")
-        self.scope.addItem("All current parcels", "all")
+        self.scope.addItem(tr("Selected parcels"), "selected")
+        self.scope.addItem(tr("Parcels in the map view"), "view")
+        self.scope.addItem(tr("All current parcels"), "all")
         self.flag = QDoubleSpinBox()
         self.flag.setRange(0.01, 1000)
         self.flag.setValue(1.0)
-        self.flag.setSuffix(" ft")
-        form.addRow("Existing parcel layer", self.ref)
-        form.addRow("Show existing parcels by", self.label_field)
-        form.addRow("Match on parcel number field", self.match_field)
-        form.addRow("Compare", self.scope)
-        form.addRow("Highlight offsets over", self.flag)
+        self.flag.setSuffix(tr(" ft"))
+        form.addRow(tr("Existing parcel layer"), self.ref)
+        form.addRow(tr("Show existing parcels by"), self.label_field)
+        form.addRow(tr("Match on parcel number field"), self.match_field)
+        form.addRow(tr("Compare"), self.scope)
+        form.addRow(tr("Highlight offsets over"), self.flag)
         lay.addLayout(form)
-        tip = QLabel("Leave the match field empty to pair each fabric parcel with the existing polygon "
-                     "that overlaps it most.")
+        tip = QLabel(tr("Leave the match field empty to pair each fabric parcel with the existing polygon "
+                     "that overlaps it most."))
         tip.setWordWrap(True)
         tip.setStyleSheet("color: palette(mid);")
         lay.addWidget(tip)
-        go = QPushButton("Compare")
+        go = QPushButton(tr("Compare"))
         go.setDefault(True)
         go.clicked.connect(self._run)
         lay.addWidget(go)
@@ -82,7 +83,7 @@ class CompareDialog(QDialog):
         self.summary.setWordWrap(True)
         lay.addWidget(self.summary)
         self.table = QTableWidget(0, len(COLS))
-        self.table.setHorizontalHeaderLabels(COLS)
+        self.table.setHorizontalHeaderLabels([tr(label) for label in COLS])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -90,9 +91,9 @@ class CompareDialog(QDialog):
         self.table.cellDoubleClicked.connect(self._zoom)
         lay.addWidget(self.table, 1)
         row = QHBoxLayout()
-        diff = QPushButton("Show Differences on Map")
-        diff.setToolTip("A scratch layer of the slivers where the two disagree (red: fabric only, "
-                        "blue: existing only)")
+        diff = QPushButton(tr("Show Differences on Map"))
+        diff.setToolTip(tr("A scratch layer of the slivers where the two disagree (red: fabric only, "
+                        "blue: existing only)"))
         diff.clicked.connect(self._diff_layer)
         row.addStretch(1)
         row.addWidget(diff)
@@ -117,12 +118,12 @@ class CompareDialog(QDialog):
     def _run(self):
         ref = self.ref.currentLayer()
         if ref is None:
-            QMessageBox.information(self, self.windowTitle(), "Add your existing parcel layer to the map first.")
+            QMessageBox.information(self, self.windowTitle(), tr("Add your existing parcel layer to the map first."))
             return
         items = self._items()
         if not items:
-            QMessageBox.information(self, self.windowTitle(), "No fabric parcels to compare - select some, "
-                                    "or choose a different Compare option.")
+            QMessageBox.information(self, self.windowTitle(), tr("No fabric parcels to compare - select some, "
+                                    "or choose a different Compare option."))
             return
         try:
             self.matches = CMP.compare(items, ref, self.fabric.parcels.crs(), self.label_field.currentField(),
@@ -163,12 +164,12 @@ class CompareDialog(QDialog):
         nomatch = sum(1 for m in self.matches if m.ref_geom is None)
         if offs:
             self.summary.setText(
-                "<b>%d parcels compared.</b> Max offset: median %.2f ft, worst %.2f ft; %d over %.2f ft. "
-                "%d without a matching existing polygon. Double-click a row to zoom." % (
+                tr("<b>%d parcels compared.</b> Max offset: median %.2f ft, worst %.2f ft; %d over %.2f ft. "
+                "%d without a matching existing polygon. Double-click a row to zoom.") % (
                     len(self.matches), statistics.median(offs), max(offs), sum(1 for o in offs if o > flag),
                     flag, nomatch))
         else:
-            self.summary.setText("No existing polygons overlap these parcels.")
+            self.summary.setText(tr("No existing polygons overlap these parcels."))
 
     def _zoom(self, row, _col):
         i = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
@@ -192,5 +193,5 @@ class CompareDialog(QDialog):
         lyr = CMP.difference_layer(self.matches, self.fabric.parcels.crs(),
                                    "Fabric vs %s - differences" % self.ref.currentLayer().name())
         QgsProject.instance().addMapLayer(lyr)
-        self.iface.messageBar().pushInfo("Parcel Fabric", "%d sliver(s) added as a scratch layer "
-                                         "(not saved unless you export it)." % lyr.featureCount())
+        self.iface.messageBar().pushInfo(tr("Parcel Fabric"), tr("%d sliver(s) added as a scratch layer "
+                                         "(not saved unless you export it).") % lyr.featureCount())

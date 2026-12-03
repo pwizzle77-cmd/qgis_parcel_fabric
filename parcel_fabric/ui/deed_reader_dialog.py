@@ -24,6 +24,7 @@ from ..core import ai_service as AI
 from ..core import ollama as OL
 from ..core import units as U
 from ..core.legal_import import parse, to_course
+from ..i18n import tr
 
 S_DIR = "ParcelFabric/deed_dir"
 FILTER = "Deeds (*.pdf *.png *.jpg *.jpeg *.tif *.tiff);;All files (*)"
@@ -40,15 +41,15 @@ class DeedReaderDialog(QDialog):
         self.tie = []
         self.rows = []           # dicts: phase, source, course, by, note
         self._task = None
-        self.setWindowTitle("Read Deed (AI)")
+        self.setWindowTitle(tr("Read Deed (AI)"))
         self.resize(900, 760)
         self.ai_config = AI.load(QgsSettings())
         lay = QVBoxLayout(self)
 
         frow = QHBoxLayout()
         self.path = QLineEdit()
-        self.path.setPlaceholderText("Deed file: PDF, PNG, JPG or TIF")
-        browse = QPushButton("Browse...")
+        self.path.setPlaceholderText(tr("Deed file: PDF, PNG, JPG or TIF"))
+        browse = QPushButton(tr("Browse..."))
         browse.clicked.connect(self._browse)
         frow.addWidget(self.path, 1)
         frow.addWidget(browse)
@@ -58,14 +59,14 @@ class DeedReaderDialog(QDialog):
         urow = QHBoxLayout()
         self.url = QLineEdit(self.ai_config["url"])
         self.url.setReadOnly(True)
-        settings = QPushButton("AI Settings...")
+        settings = QPushButton(tr("AI Settings..."))
         settings.clicked.connect(self._settings)
-        refresh = QPushButton("Find Models")
+        refresh = QPushButton(tr("Find Models"))
         refresh.clicked.connect(self._load_models)
         urow.addWidget(self.url, 1)
         urow.addWidget(refresh)
         urow.addWidget(settings)
-        form.addRow("AI service", urow)
+        form.addRow(tr("AI service"), urow)
         mrow = QHBoxLayout()
         self.ocr_model = QComboBox()
         self.ocr_model.setEditable(True)
@@ -74,50 +75,50 @@ class DeedReaderDialog(QDialog):
         self.dpi = QSpinBox()
         self.dpi.setRange(100, 400)
         self.dpi.setValue(200)
-        self.dpi.setSuffix(" dpi")
-        mrow.addWidget(QLabel("Read pages with"))
+        self.dpi.setSuffix(tr(" dpi"))
+        mrow.addWidget(QLabel(tr("Read pages with")))
         mrow.addWidget(self.ocr_model, 1)
-        mrow.addWidget(QLabel("Unread calls with"))
+        mrow.addWidget(QLabel(tr("Unread calls with")))
         mrow.addWidget(self.llm_model, 1)
         mrow.addWidget(self.dpi)
-        form.addRow("Models", mrow)
+        form.addRow(tr("Models"), mrow)
         lay.addLayout(form)
         self.ai_notice = QLabel()
         self.ai_notice.setWordWrap(True)
         lay.addWidget(self.ai_notice)
 
         steps = QHBoxLayout()
-        self.read_btn = QPushButton("1. Read Document")
+        self.read_btn = QPushButton(tr("1. Read Document"))
         self.read_btn.clicked.connect(self._read)
-        find = QPushButton("2. Find Description")
+        find = QPushButton(tr("2. Find Description"))
         find.clicked.connect(self._find)
-        find_ai = QPushButton("Ask AI to Find It")
+        find_ai = QPushButton(tr("Ask AI to Find It"))
         find_ai.clicked.connect(self._find_ai)
-        ext = QPushButton("3. Extract Calls")
+        ext = QPushButton(tr("3. Extract Calls"))
         ext.clicked.connect(self._extract)
-        self.ai_btn = QPushButton("Ask AI About Unread Calls")
+        self.ai_btn = QPushButton(tr("Ask AI About Unread Calls"))
         self.ai_btn.clicked.connect(self._ask_ai)
         for b in (self.read_btn, find, find_ai, ext, self.ai_btn):
             steps.addWidget(b)
         lay.addLayout(steps)
-        self.status = QLabel("Pick a deed and press Read Document. Text PDFs are read directly; scans "
-                             "go through the page-reading model.")
+        self.status = QLabel(tr("Pick a deed and press Read Document. Text PDFs are read directly; scans "
+                             "go through the page-reading model."))
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
 
         self.tabs = QTabWidget()
         self.deed_text = QPlainTextEdit()
-        self.deed_text.setPlaceholderText("The deed's text appears here. You can fix misread characters.")
+        self.deed_text.setPlaceholderText(tr("The deed's text appears here. You can fix misread characters."))
         self.desc = QPlainTextEdit()
-        self.desc.setPlaceholderText("The legal description part. Fix anything that was misread, then "
-                                     "Extract Calls.")
+        self.desc.setPlaceholderText(tr("The legal description part. Fix anything that was misread, then "
+                                     "Extract Calls."))
         self.desc.textChanged.connect(self._invalidate)
-        self.tabs.addTab(self.deed_text, "Deed text")
-        self.tabs.addTab(self.desc, "Legal description")
+        self.tabs.addTab(self.deed_text, tr("Deed text"))
+        self.tabs.addTab(self.desc, tr("Legal description"))
         lay.addWidget(self.tabs, 2)
 
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Part", "Source clause", "Call", "Read by"])
+        self.table.setHorizontalHeaderLabels([tr("Part"), tr("Source clause"), tr("Call"), tr("Read by")])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setWordWrap(True)
@@ -130,13 +131,13 @@ class DeedReaderDialog(QDialog):
         lay.addWidget(self.closure)
 
         bot = QHBoxLayout()
-        self.attach = QCheckBox("Attach the deed file to the active record")
+        self.attach = QCheckBox(tr("Attach the deed file to the active record"))
         self.attach.setChecked(True)
-        self.reviewed = QCheckBox("I checked every call against the deed")
+        self.reviewed = QCheckBox(tr("I checked every call against the deed"))
         self.reviewed.toggled.connect(self._sync)
-        self.load_btn = QPushButton("Load into Traverse")
+        self.load_btn = QPushButton(tr("Load into Traverse"))
         self.load_btn.clicked.connect(self._accept)
-        cancel = QPushButton("Close")
+        cancel = QPushButton(tr("Close"))
         cancel.clicked.connect(self.reject)
         bot.addWidget(self.attach)
         bot.addStretch(1)
@@ -150,7 +151,7 @@ class DeedReaderDialog(QDialog):
     # ------------------------------------------------------------------
     def _settings(self):
         if self._task is not None:
-            QMessageBox.information(self, self.windowTitle(), "Wait for the current AI request to finish.")
+            QMessageBox.information(self, self.windowTitle(), tr("Wait for the current AI request to finish."))
             return
         from .settings_dialog import SettingsDialog
         if self.fabric is not None and SettingsDialog(self.fabric, self).exec():
@@ -168,9 +169,9 @@ class DeedReaderDialog(QDialog):
         config = self.ai_config
         self.url.setText(config["url"])
         label = AI.PROVIDERS[config["provider"]][0]
-        self.ai_notice.setText(label + (": uses this computer with downloaded local models."
-            if config["provider"] == "ollama" else ": AI requests send deed text/images to "
-            + config["url"] + ". Hosted services may charge for usage."))
+        self.ai_notice.setText(label + (tr(": uses this computer with downloaded local models.")
+            if config["provider"] == "ollama" else tr(": AI requests send deed text/images to ")
+            + config["url"] + tr(". Hosted services may charge for usage.")))
         models = []
         # Opening a deed should not unlock credentials or contact a hosted service.
         if not quiet or config["provider"] == "ollama":
@@ -195,7 +196,7 @@ class DeedReaderDialog(QDialog):
 
     def _browse(self):
         start = QgsSettings().value(S_DIR, "", type=str)
-        p, _ = QFileDialog.getOpenFileName(self, "Deed", start, FILTER)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Deed"), start, FILTER)
         if p:
             self.path.setText(p)
             QgsSettings().setValue(S_DIR, os.path.dirname(p))
@@ -205,7 +206,7 @@ class DeedReaderDialog(QDialog):
     # ------------------------------------------------------------------
     def _run(self, label, fn, done):
         if self._task is not None:
-            QMessageBox.information(self, self.windowTitle(), "Still working - please wait.")
+            QMessageBox.information(self, self.windowTitle(), tr("Still working - please wait."))
             return
         try:
             self._save_choices()
@@ -219,7 +220,7 @@ class DeedReaderDialog(QDialog):
             self._task = None
             self.unsetCursor()
             if exception is not None:
-                self.status.setText("<span style='color:#b3261e'>%s</span>" % exception)
+                self.status.setText(tr("<span style='color:#b3261e'>%s</span>") % exception)
                 return
             done(result)
 
@@ -229,7 +230,7 @@ class DeedReaderDialog(QDialog):
     def _read(self):
         path = self.path.text().strip()
         if not os.path.isfile(path):
-            QMessageBox.information(self, self.windowTitle(), "Pick the deed file first.")
+            QMessageBox.information(self, self.windowTitle(), tr("Pick the deed file first."))
             return
         model, dpi = self.ocr_model.currentText(), self.dpi.value()
 
@@ -240,7 +241,7 @@ class DeedReaderDialog(QDialog):
         def loaded(result):
             images, _text = result
             if not images:
-                self.status.setText("Couldn't render the deed pages for the vision model.")
+                self.status.setText(tr("Couldn't render the deed pages for the vision model."))
                 return
             client = self._client()
             if client is None:
@@ -258,7 +259,7 @@ class DeedReaderDialog(QDialog):
             def done(pages):
                 text = "\n\n".join("----- page %d -----\n%s" % (i + 1, t.strip()) for i, t in enumerate(pages))
                 self.deed_text.setPlainText(text)
-                self.status.setText("Read %d page(s) with %s. Check the text, then Find Description." % (
+                self.status.setText(tr("Read %d page(s) with %s. Check the text, then Find Description.") % (
                     len(pages), model))
                 self._find()
 
@@ -269,8 +270,8 @@ class DeedReaderDialog(QDialog):
     def _find(self):
         d = A.find_description(self.deed_text.toPlainText())
         if not d:
-            self.status.setText("Couldn't find where the description starts ('Commence at' / 'Begin at'). "
-                                "Paste it into the Legal description tab, or Ask AI to Find It.")
+            self.status.setText(tr("Couldn't find where the description starts ('Commence at' / 'Begin at'). "
+                                "Paste it into the Legal description tab, or Ask AI to Find It."))
             return
         self.desc.setPlainText(d)
         self.tabs.setCurrentWidget(self.desc)
@@ -291,8 +292,8 @@ class DeedReaderDialog(QDialog):
         def done(result):
             # keep only what is really in the deed
             if not A.quote_in_text(result, text):
-                self.status.setText("<span style='color:#b3261e'>The model's answer isn't word-for-word from "
-                                    "the deed, so it wasn't used.</span>")
+                self.status.setText(tr("<span style='color:#b3261e'>The model's answer isn't word-for-word from "
+                                    "the deed, so it wasn't used.</span>"))
                 return
             self.desc.setPlainText(result.strip())
             self.tabs.setCurrentWidget(self.desc)
@@ -370,13 +371,13 @@ class DeedReaderDialog(QDialog):
             res = C.compute((0.0, 0.0), courses)
             ratio = "closes exactly" if res.misclose < 1e-6 else "misclose %.3f ft (1:%s)" % (
                 res.misclose, "{:,}".format(int(res.ratio)))
-            self.closure.setText("%d boundary call(s): %s, area %.3f acres%s" % (
+            self.closure.setText(tr("%d boundary call(s): %s, area %.3f acres%s") % (
                 len(courses), ratio, res.area / 43560.0,
                 "" if not bad else " - <span style='color:#b3261e'>%d call(s) still unread</span>" % bad))
         else:
-            self.closure.setText("No boundary calls read yet.")
+            self.closure.setText(tr("No boundary calls read yet."))
         ai = sum(1 for r in boundary if r["by"] == "AI")
-        self.status.setText("Parser read %d call(s)%s. %s" % (
+        self.status.setText(tr("Parser read %d call(s)%s. %s") % (
             sum(1 for r in boundary if r["by"] == "Parser"),
             ", AI read %d (orange - check these against the deed)" % ai if ai else "",
             "Red calls need fixing in the description text, or Ask AI About Unread Calls." if bad
@@ -394,7 +395,7 @@ class DeedReaderDialog(QDialog):
             targets = [i for i, r in enumerate(self.rows)
                        if r["phase"] == "Boundary" and r["course"] is None and r["note"]]
             if not targets:
-                QMessageBox.information(self, self.windowTitle(), "Every boundary call was read already.")
+                QMessageBox.information(self, self.windowTitle(), tr("Every boundary call was read already."))
                 return
         client = self._client()
         if client is None:
@@ -453,7 +454,7 @@ class DeedReaderDialog(QDialog):
     def _accept(self):
         if not self.courses or not self.reviewed.isChecked():
             QMessageBox.information(self, self.windowTitle(),
-                                    "Check every call against the deed before loading into Traverse.")
+                                    tr("Check every call against the deed before loading into Traverse."))
             return
         if self.attach.isChecked():
             self._attach_to_record()

@@ -8,6 +8,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from ..core import nena_link as NL
+from ..i18n import tr
 
 
 class AddressLotsDialog(QDialog):
@@ -17,7 +18,7 @@ class AddressLotsDialog(QDialog):
         super().__init__(parent or iface.mainWindow())
         self.iface = iface
         self.manager = manager
-        self.setWindowTitle("Address Lots (NENA)")
+        self.setWindowTitle(tr("Address Lots (NENA)"))
         self.resize(640, 380)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         lay = QVBoxLayout(self)
@@ -25,13 +26,13 @@ class AddressLotsDialog(QDialog):
         self.info.setWordWrap(True)
         lay.addWidget(self.info)
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Write", "Lot", "Number", "Street", "Notes"])
+        self.table.setHorizontalHeaderLabels([tr("Write"), tr("Lot"), tr("Number"), tr("Street"), tr("Notes")])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setStretchLastSection(True)
         lay.addWidget(self.table)
         bb = QDialogButtonBox()
-        self.plan_btn = bb.addButton("Plan Selected Lots", QDialogButtonBox.ButtonRole.ActionRole)
-        self.write_btn = bb.addButton("Write Addresses", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.plan_btn = bb.addButton(tr("Plan Selected Lots"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.write_btn = bb.addButton(tr("Write Addresses"), QDialogButtonBox.ButtonRole.AcceptRole)
         bb.addButton(QDialogButtonBox.StandardButton.Close)
         self.plan_btn.clicked.connect(self.plan)
         self.write_btn.clicked.connect(self.write)
@@ -41,13 +42,13 @@ class AddressLotsDialog(QDialog):
         self.plans = []
         try:
             self.engine, self.ctx = NL.context()
-            self.info.setText("Choose the new lots in the Parcels layer and click <b>Plan Selected Lots</b>. "
+            self.info.setText(tr("Choose the new lots in the Parcels layer and click <b>Plan Selected Lots</b>. "
                               "Numbers come from the NENA plugin's ranging on <b>%s</b>; each lot is "
-                              "addressed to its nearest centerline. Check corner lots before writing." %
+                              "addressed to its nearest centerline. Check corner lots before writing.") %
                               self.ctx.rcl.name())
         except NL.NenaUnavailable as e:
-            self.info.setText("<span style='color:#b3261e'>%s</span><br>Install and set up the NENA "
-                              "Addressing and RCL Tools plugin (centerline and address layers) to use this."
+            self.info.setText(tr("<span style='color:#b3261e'>%s</span><br>Install and set up the NENA "
+                              "Addressing and RCL Tools plugin (centerline and address layers) to use this.")
                               % e)
             self.plan_btn.setEnabled(False)
         self.write_btn.setEnabled(False)
@@ -58,7 +59,7 @@ class AddressLotsDialog(QDialog):
             return
         feats = list(fab.parcels.selectedFeatures())
         if not feats:
-            QMessageBox.information(self, self.windowTitle(), "Select one or more lots in the Parcels layer.")
+            QMessageBox.information(self, self.windowTitle(), tr("Select one or more lots in the Parcels layer."))
             return
         lots = [(f["ParcelNumber"] or f["Name"] or str(f.id()), f.geometry()) for f in feats]
         rows = NL.plan_lots(self.engine, self.ctx, lots, fab.parcels.crs())
@@ -94,8 +95,8 @@ class AddressLotsDialog(QDialog):
         try:
             n = NL.commit(self.engine, self.ctx, rows)
         except Exception as e:
-            QMessageBox.critical(self, self.windowTitle(), "Writing addresses failed: %s" % e)
+            QMessageBox.critical(self, self.windowTitle(), tr("Writing addresses failed: %s") % e)
             return
         self.iface.messageBar().pushSuccess(
-            "Parcel Fabric", "%d address(es) added to '%s' - review and save its edits." % (n, self.ctx.addr.name()))
+            tr("Parcel Fabric"), tr("%d address(es) added to '%s' - review and save its edits.") % (n, self.ctx.addr.name()))
         self.write_btn.setEnabled(False)

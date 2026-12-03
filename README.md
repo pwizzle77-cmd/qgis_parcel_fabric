@@ -10,6 +10,9 @@ Field names follow the ArcGIS Pro parcel fabric, so a fabric can move between th
 two. The plugin is independent of Esri. It is pure Python: QGIS, the Qt that
 comes with QGIS, and the standard library.
 
+The interface follows the QGIS locale. English, Dutch, French, German, Italian, Japanese,
+Polish, European Portuguese, Simplified Chinese, Spanish, and Swedish are available.
+
 **Version 0.10.28.** QGIS 3.40 or newer, including QGIS 4. Test a new office
 database on a copy before you use it for the live roll.
 
@@ -240,8 +243,9 @@ again. Separate a parcel before you Divide or Subdivide it.
 
 One parcel number can hold several polygons on GeoPackage and PostgreSQL.
 Misclose is the worst polygon's. Area is the total. SQL Server stores several
-polygons as one straight MultiPolygon. Curves on a SQL Server parcel are stored
-as straight segments. GeoPackage and PostGIS keep true curves. A table that
+polygons as one straight MultiPolygon. Merge preserves intact arcs when the
+destination geometry type can store them, including GeoPackage and PostGIS
+MultiSurface columns. Straight polygon columns store those arcs as segments. A table that
 still holds one polygon per row keeps each part as its own current parcel.
 
 **More → Copy Parallel** offsets the selected lines, straight or curved, to the

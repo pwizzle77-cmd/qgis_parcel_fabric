@@ -17,6 +17,7 @@ from ..core import exchange as X
 from ..core import schema as S
 from ..core.fabric import PROP_FABRIC
 from ..core.numbering import NumberError, clean_pattern, number_pattern
+from ..i18n import tr
 
 _NUMBER_FIELDS = ("PARCELNO", "PARCEL_NO", "PARCELNUM", "PARCEL_NUM", "PARCELID", "PARCEL_ID",
                   "PIN", "STRAP", "FOLIO", "PARCEL", "ParcelNumber", "NAME")
@@ -74,7 +75,7 @@ def _field_box():
 
 def _file_row(edit, slot):
     row = QHBoxLayout()
-    b = QPushButton("Browse...")
+    b = QPushButton(tr("Browse..."))
     b.clicked.connect(slot)
     row.addWidget(edit, 1)
     row.addWidget(b)
@@ -86,17 +87,17 @@ class ExchangeDialog(QDialog):
         super().__init__(parent or iface.mainWindow())
         self.iface = iface
         self.manager = manager
-        self.setWindowTitle("Import / Export")
+        self.setWindowTitle(tr("Import / Export"))
         self.resize(680, 640)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         lay = QVBoxLayout(self)
         tabs = QTabWidget()
         lay.addWidget(tabs)
-        tabs.addTab(self._layer_tab(), "Parcel layer")
-        tabs.addTab(self._pro_tab(), "ArcGIS Pro fabric")
-        tabs.addTab(self._xml_tab(), "LandXML")
-        tabs.addTab(self._dxf_tab(), "DXF export")
-        tabs.addTab(self._roll_tab(), "Tax roll")
+        tabs.addTab(self._layer_tab(), tr("Parcel layer"))
+        tabs.addTab(self._pro_tab(), tr("ArcGIS Pro fabric"))
+        tabs.addTab(self._xml_tab(), tr("LandXML"))
+        tabs.addTab(self._dxf_tab(), tr("DXF export"))
+        tabs.addTab(self._roll_tab(), tr("Tax roll"))
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumHeight(120)
@@ -141,7 +142,7 @@ class ExchangeDialog(QDialog):
     def _record(self):
         rid = self.manager.active_record_id
         if not rid:
-            QMessageBox.warning(self, self.windowTitle(), "Set an active record first (Records panel).")
+            QMessageBox.warning(self, self.windowTitle(), tr("Set an active record first (Records panel)."))
         return rid
 
     # ------------------------------------------------------------------
@@ -159,13 +160,13 @@ class ExchangeDialog(QDialog):
                                              if lx.customProperty(PROP_FABRIC)])
         self.src_file = QLineEdit()
         self.src_file.setReadOnly(True)
-        self.src_file.setPlaceholderText("shapefile or GeoPackage with one polygon layer")
-        form.addRow("Layer on the map", self.src_layer)
-        form.addRow("Or a file", _file_row(self.src_file, self._pick_parcel_file))
+        self.src_file.setPlaceholderText(tr("shapefile or GeoPackage with one polygon layer"))
+        form.addRow(tr("Layer on the map"), self.src_layer)
+        form.addRow(tr("Or a file"), _file_row(self.src_file, self._pick_parcel_file))
         self.target = QComboBox()
         self.target.addItems(["Parcels", "Lots", "Blocks", "Subdivisions"])
         self.target.currentTextChanged.connect(self._target_changed)
-        form.addRow("Import into", self.target)
+        form.addRow(tr("Import into"), self.target)
         lay.addLayout(form)
         self.num_field = _field_box()
         self.pid_field = _field_box()
@@ -197,14 +198,14 @@ class ExchangeDialog(QDialog):
         self.stack.addWidget(self._sub_page())
         lay.addWidget(self.stack)
         btn_row = QHBoxLayout()
-        b = QPushButton("Import")
+        b = QPushButton(tr("Import"))
         b.clicked.connect(self._import_layer)
         btn_row.addWidget(b)
-        self.sync_btn = QPushButton("Sync...")
-        self.sync_btn.setToolTip("Retire a current parcel whose number is no longer in the source, "
+        self.sync_btn = QPushButton(tr("Sync..."))
+        self.sync_btn.setToolTip(tr("Retire a current parcel whose number is no longer in the source, "
                                  "import one that's new, and report (without touching) one whose "
                                  "outline changed - for running a county's own system and this "
-                                 "fabric side by side during a migration.")
+                                 "fabric side by side during a migration."))
         self.sync_btn.clicked.connect(self._sync_layer)
         btn_row.addWidget(self.sync_btn)
         lay.addLayout(btn_row)
@@ -220,23 +221,23 @@ class ExchangeDialog(QDialog):
         self.layer_type = QComboBox()
         if self.fab is not None:
             self.layer_type.addItems(self.fab.parcel_types)
-        self.use_active = QCheckBox("Use the active record instead of one record per parcel id")
+        self.use_active = QCheckBox(tr("Use the active record instead of one record per parcel id"))
         self.use_active.setEnabled(bool(self.manager.active_record_id))
-        self.use_active.setToolTip("File every polygon under the active record. The date, book, and page "
-                                   "boxes are not used.")
+        self.use_active.setToolTip(tr("File every polygon under the active record. The date, book, and page "
+                                   "boxes are not used."))
         self.book = QLineEdit()
-        self.book.setPlaceholderText("if the field is blank")
+        self.book.setPlaceholderText(tr("if the field is blank"))
         self.book.setMaximumWidth(140)
-        self.book.setToolTip("Used when the book field is empty, or when no book field is chosen.")
+        self.book.setToolTip(tr("Used when the book field is empty, or when no book field is chosen."))
         self.page = QLineEdit()
-        self.page.setPlaceholderText("if the field is blank")
+        self.page.setPlaceholderText(tr("if the field is blank"))
         self.page.setMaximumWidth(140)
-        self.page.setToolTip("Used when the page field is empty, or when no page field is chosen.")
-        self.book_field.setToolTip("Each new record takes its book from this field.")
-        self.page_field.setToolTip("Each new record takes its page from this field.")
-        self.created_field.setToolTip("Who created this parcel in the source. Written on the parcel, "
-                                      "its new record, and the lines and points traced from it.")
-        self.edited_field.setToolTip("Who last edited this parcel in the source. Written the same way.")
+        self.page.setToolTip(tr("Used when the page field is empty, or when no page field is chosen."))
+        self.book_field.setToolTip(tr("Each new record takes its book from this field."))
+        self.page_field.setToolTip(tr("Each new record takes its page from this field."))
+        self.created_field.setToolTip(tr("Who created this parcel in the source. Written on the parcel, "
+                                      "its new record, and the lines and points traced from it."))
+        self.edited_field.setToolTip(tr("Who last edited this parcel in the source. Written the same way."))
         self.use_active.toggled.connect(self._sync_book_page)
         book_row = QHBoxLayout()
         book_row.addWidget(self.book_field, 1)
@@ -244,46 +245,46 @@ class ExchangeDialog(QDialog):
         page_row = QHBoxLayout()
         page_row.addWidget(self.page_field, 1)
         page_row.addWidget(self.page)
-        self.history = QCheckBox("Build split history")
+        self.history = QCheckBox(tr("Build split history"))
         self.history.setChecked(True)
-        self.history.setToolTip("Link each split, as an inferred split, to the lower number it was cut out of "
+        self.history.setToolTip(tr("Link each split, as an inferred split, to the lower number it was cut out of "
                                 "(its shape fills a notch), or else to the parent suffix. "
-                                "Nothing is retired.")
-        self.date_field.setToolTip("The date each parcel was recorded. With a last-edited date, Parcel "
-                                   "History shows parcels from when they were last edited.")
+                                "Nothing is retired."))
+        self.date_field.setToolTip(tr("The date each parcel was recorded. With a last-edited date, Parcel "
+                                   "History shows parcels from when they were last edited."))
         sep, digits, parent = number_pattern(self.fab.settings if self.fab is not None else {})
         self.num_sep = QLineEdit(sep)
         self.num_sep.setMaximumWidth(48)
-        self.num_sep.setToolTip("Between the parcel id and the split. A hyphen matches 12345-002 "
-                                "and a Florida strap such as 12-4S-16-02942-001.")
+        self.num_sep.setToolTip(tr("Between the parcel id and the split. A hyphen matches 12345-002 "
+                                "and a Florida strap such as 12-4S-16-02942-001."))
         self.num_digits = QSpinBox()
         self.num_digits.setRange(1, 6)
         self.num_digits.setValue(digits)
-        self.num_digits.setToolTip("The last piece is a split when it has at most this many digits. "
-                                   "3 means -002 is a split and -1234 is still part of the number.")
+        self.num_digits.setToolTip(tr("The last piece is a split when it has at most this many digits. "
+                                   "3 means -002 is a split and -1234 is still part of the number."))
         self.num_parent = QLineEdit(parent)
         self.num_parent.setMaximumWidth(72)
-        self.num_parent.setToolTip("The original parcel ends with this. 000 matches -000.")
+        self.num_parent.setToolTip(tr("The original parcel ends with this. 000 matches -000."))
         pattern = QHBoxLayout()
-        pattern.addWidget(QLabel("Separator"))
+        pattern.addWidget(QLabel(tr("Separator")))
         pattern.addWidget(self.num_sep)
-        pattern.addWidget(QLabel("Digits"))
+        pattern.addWidget(QLabel(tr("Digits")))
         pattern.addWidget(self.num_digits)
-        pattern.addWidget(QLabel("Parent"))
+        pattern.addWidget(QLabel(tr("Parent")))
         pattern.addWidget(self.num_parent)
         pattern.addStretch(1)
-        self.pid_field.setToolTip("Parcel id without section-township-range, such as 00213-001. "
+        self.pid_field.setToolTip(tr("Parcel id without section-township-range, such as 00213-001. "
                                   "The parcel number field still fills section, township, and range. "
-                                  "A value longer than 12 characters is left unused.")
-        f.addRow("Parcel number field", self.num_field)
-        f.addRow("Parcel ID field", self.pid_field)
-        f.addRow("Date field", self.date_field)
-        f.addRow("Parcel type", self.layer_type)
-        f.addRow("Book", book_row)
-        f.addRow("Page", page_row)
-        f.addRow("Created by", self.created_field)
-        f.addRow("Last edited by", self.edited_field)
-        f.addRow("Parcel number", pattern)
+                                  "A value longer than 12 characters is left unused."))
+        f.addRow(tr("Parcel number field"), self.num_field)
+        f.addRow(tr("Parcel ID field"), self.pid_field)
+        f.addRow(tr("Date field"), self.date_field)
+        f.addRow(tr("Parcel type"), self.layer_type)
+        f.addRow(tr("Book"), book_row)
+        f.addRow(tr("Page"), page_row)
+        f.addRow(tr("Created by"), self.created_field)
+        f.addRow(tr("Last edited by"), self.edited_field)
+        f.addRow(tr("Parcel number"), pattern)
         f.addRow("", self.use_active)
         f.addRow("", self.history)
         return w
@@ -291,23 +292,23 @@ class ExchangeDialog(QDialog):
     def _lots_page(self):
         w = QWidget()
         f = QFormLayout(w)
-        f.addRow("Lot field", self.lot_field)
-        f.addRow("Subdivision field", self.lot_sub_field)
-        f.addRow("Block field", self.lot_block_field)
-        f.addRow("Parcel number field", self.lot_parcel_field)
+        f.addRow(tr("Lot field"), self.lot_field)
+        f.addRow(tr("Subdivision field"), self.lot_sub_field)
+        f.addRow(tr("Block field"), self.lot_block_field)
+        f.addRow(tr("Parcel number field"), self.lot_parcel_field)
         return w
 
     def _blocks_page(self):
         w = QWidget()
         f = QFormLayout(w)
-        f.addRow("Block field", self.block_field)
-        f.addRow("Subdivision field", self.block_sub_field)
+        f.addRow(tr("Block field"), self.block_field)
+        f.addRow(tr("Subdivision field"), self.block_sub_field)
         return w
 
     def _sub_page(self):
         w = QWidget()
         f = QFormLayout(w)
-        f.addRow("Name field", self.sub_name_field)
+        f.addRow(tr("Name field"), self.sub_name_field)
         return w
 
     def _sync_book_page(self, use_active):
@@ -332,7 +333,7 @@ class ExchangeDialog(QDialog):
 
     def _pick_parcel_file(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Parcel layer", self.src_file.text(), "Shapefile or GeoPackage (*.shp *.gpkg)")
+            self, tr("Parcel layer"), self.src_file.text(), "Shapefile or GeoPackage (*.shp *.gpkg)")
         if not path:
             return
         try:
@@ -348,13 +349,13 @@ class ExchangeDialog(QDialog):
         if self._importing:
             return
         if self.fab is None:
-            QMessageBox.warning(self, self.windowTitle(), "Open a fabric first.")
+            QMessageBox.warning(self, self.windowTitle(), tr("Open a fabric first."))
             return
         self._importing = True
         src = self._file_layer if self._file_layer is not None else self.src_layer.currentLayer()
         if src is None:
             self._end_progress()
-            QMessageBox.warning(self, self.windowTitle(), "Choose a polygon layer.")
+            QMessageBox.warning(self, self.windowTitle(), tr("Choose a polygon layer."))
             return
         kind = self.target.currentText()
         try:
@@ -379,7 +380,7 @@ class ExchangeDialog(QDialog):
                     if not rid:
                         self._end_progress()
                         QMessageBox.warning(self, self.windowTitle(),
-                                            "Set an active record first, or leave that box off.")
+                                            tr("Set an active record first, or leave that box off."))
                         return
                 try:
                     sep, digits, parent = clean_pattern(
@@ -411,7 +412,7 @@ class ExchangeDialog(QDialog):
                 label = "parcels"
         except Exception as e:
             self._end_progress()
-            QMessageBox.critical(self, self.windowTitle(), "Import failed: %s" % e)
+            QMessageBox.critical(self, self.windowTitle(), tr("Import failed: %s") % e)
             return
         self._end_progress()
         ids = result.get("record_ids") or []
@@ -461,16 +462,16 @@ class ExchangeDialog(QDialog):
         if self._importing:
             return
         if self.fab is None:
-            QMessageBox.warning(self, self.windowTitle(), "Open a fabric first.")
+            QMessageBox.warning(self, self.windowTitle(), tr("Open a fabric first."))
             return
         src = self._file_layer if self._file_layer is not None else self.src_layer.currentLayer()
         if src is None:
-            QMessageBox.warning(self, self.windowTitle(), "Choose a polygon layer.")
+            QMessageBox.warning(self, self.windowTitle(), tr("Choose a polygon layer."))
             return
         number_field = self.num_field.currentField()
         if not number_field:
-            QMessageBox.warning(self, self.windowTitle(), "Choose the parcel number field - "
-                                "sync matches a parcel by its number.")
+            QMessageBox.warning(self, self.windowTitle(), tr("Choose the parcel number field - "
+                                "sync matches a parcel by its number."))
             return
         rid = self._record()
         if not rid:
@@ -494,13 +495,13 @@ class ExchangeDialog(QDialog):
                                           number_field, dry_run=True, progress=self._progress, **kwargs)
         except Exception as e:
             self._end_progress()
-            QMessageBox.critical(self, self.windowTitle(), "Sync preview failed: %s" % e)
+            QMessageBox.critical(self, self.windowTitle(), tr("Sync preview failed: %s") % e)
             return
         self._end_progress()
         self._say(self._timing_line(preview.get("timings")))
         if not any(preview[k] for k in ("missing", "new", "restorable", "blocked", "changed")):
             self._say("Nothing to sync - every parcel number matches.")
-            QMessageBox.information(self, self.windowTitle(), "Nothing to sync - every parcel number matches.")
+            QMessageBox.information(self, self.windowTitle(), tr("Nothing to sync - every parcel number matches."))
             return
         lines = ["%d parcel(s) will be retired (no longer in the source)." % len(preview["missing"])
                 if preview["missing"] else None,
@@ -516,7 +517,7 @@ class ExchangeDialog(QDialog):
                 % len(preview["changed"]) if preview["changed"] else None]
         msg = "\n".join(line for line in lines if line) + "\n\nUnder record %s. Continue?" % (
             self.fab.record_by_id(rid)["Name"] or rid)
-        if QMessageBox.question(self, "Sync Parcels", msg) != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, tr("Sync Parcels"), msg) != QMessageBox.StandardButton.Yes:
             return
         self._importing = True
         self._say("Syncing...")
@@ -525,7 +526,7 @@ class ExchangeDialog(QDialog):
                                          number_field, progress=self._progress, **kwargs)
         except Exception as e:
             self._end_progress()
-            QMessageBox.critical(self, self.windowTitle(), "Sync failed: %s" % e)
+            QMessageBox.critical(self, self.windowTitle(), tr("Sync failed: %s") % e)
             return
         self._end_progress()
         self.manager.refresh()
@@ -556,31 +557,31 @@ class ExchangeDialog(QDialog):
     def _pro_tab(self):
         w = QWidget()
         f = QFormLayout(w)
-        info = QLabel("Copies an ArcGIS Pro parcel fabric (exported to a File Geodatabase or GeoPackage) "
+        info = QLabel(tr("Copies an ArcGIS Pro parcel fabric (exported to a File Geodatabase or GeoPackage) "
                       "into this fabric. Field names match, so records, points, lines and parcels come "
                       "across with their GlobalIDs and record links; each Pro parcel type goes into "
                       "Parcels / Parcel_Lines with its ParcelType. Z/M is dropped and coordinates are "
-                      "reprojected to the fabric's CRS. Import into an empty fabric.")
+                      "reprojected to the fabric's CRS. Import into an empty fabric."))
         info.setWordWrap(True)
         f.addRow(info)
         self.pro_path = QLineEdit()
-        f.addRow("Source", _file_row(self.pro_path, self._pick_pro))
+        f.addRow(tr("Source"), _file_row(self.pro_path, self._pick_pro))
         self.pro_tbl = QTableWidget(0, 3)
-        self.pro_tbl.setHorizontalHeaderLabels(["Parcel type", "Polygons", "Lines"])
+        self.pro_tbl.setHorizontalHeaderLabels([tr("Parcel type"), tr("Polygons"), tr("Lines")])
         self.pro_tbl.horizontalHeader().setStretchLastSection(True)
-        f.addRow("Parcel types found", self.pro_tbl)
+        f.addRow(tr("Parcel types found"), self.pro_tbl)
         self.pro_core = QLabel()
-        f.addRow("Other tables", self.pro_core)
-        b = QPushButton("Import")
+        f.addRow(tr("Other tables"), self.pro_core)
+        b = QPushButton(tr("Import"))
         b.clicked.connect(self._import_pro)
         f.addRow("", b)
         self.pro_tables = None
         return w
 
     def _pick_pro(self):
-        path = QFileDialog.getExistingDirectory(self, "File Geodatabase (.gdb folder)")
+        path = QFileDialog.getExistingDirectory(self, tr("File Geodatabase (.gdb folder)"))
         if not path or not path.lower().endswith(".gdb"):
-            path, _ = QFileDialog.getOpenFileName(self, "Or a GeoPackage", "", "GeoPackage (*.gpkg)")
+            path, _ = QFileDialog.getOpenFileName(self, tr("Or a GeoPackage"), "", "GeoPackage (*.gpkg)")
         if not path:
             return
         self.pro_path.setText(path)
@@ -594,7 +595,7 @@ class ExchangeDialog(QDialog):
         for i, (pt, (poly, lines)) in enumerate(sorted(t["types"].items())):
             for j, v in enumerate((pt, poly, lines)):
                 self.pro_tbl.setItem(i, j, QTableWidgetItem(v))
-        self.pro_core.setText("Records: %s   Points: %s   Connections: %s" % (
+        self.pro_core.setText(tr("Records: %s   Points: %s   Connections: %s") % (
             t["records"] or "-", t["points"] or "-", t["connections"] or "-"))
 
     def _import_pro(self):
@@ -612,7 +613,7 @@ class ExchangeDialog(QDialog):
                                   progress=self._progress):
                 self._say(m)
         except Exception as e:
-            QMessageBox.critical(self, self.windowTitle(), "Import failed: %s" % e)
+            QMessageBox.critical(self, self.windowTitle(), tr("Import failed: %s") % e)
             return
         finally:
             self._end_progress()
@@ -624,28 +625,28 @@ class ExchangeDialog(QDialog):
     def _xml_tab(self):
         w = QWidget()
         f = QFormLayout(w)
-        info = QLabel("Reads the Parcels in a LandXML file (Civil 3D, Carlson, TBC ...). Lines shared by "
+        info = QLabel(tr("Reads the Parcels in a LandXML file (Civil 3D, Carlson, TBC ...). Lines shared by "
                       "two parcels are added once, then the parcels are built under the active record "
-                      "and get their LandXML names. Coordinates must already be in the fabric's CRS.")
+                      "and get their LandXML names. Coordinates must already be in the fabric's CRS."))
         info.setWordWrap(True)
         f.addRow(info)
         self.xml_path = QLineEdit()
-        f.addRow("LandXML file", _file_row(self.xml_path, lambda: self._pick(self.xml_path,
+        f.addRow(tr("LandXML file"), _file_row(self.xml_path, lambda: self._pick(self.xml_path,
                                                                              "LandXML (*.xml *.landxml)")))
         self.xml_type = QComboBox()
         if self.fab is not None:
             self.xml_type.addItems(self.fab.parcel_types)
-        f.addRow("Parcel type", self.xml_type)
-        b = QPushButton("Import")
+        f.addRow(tr("Parcel type"), self.xml_type)
+        b = QPushButton(tr("Import"))
         b.clicked.connect(self._import_xml)
         f.addRow("", b)
         return w
 
     def _pick(self, edit, filt, save=False):
         if save:
-            path, _ = QFileDialog.getSaveFileName(self, "Save", edit.text(), filt)
+            path, _ = QFileDialog.getSaveFileName(self, tr("Save"), edit.text(), filt)
         else:
-            path, _ = QFileDialog.getOpenFileName(self, "Open", edit.text(), filt)
+            path, _ = QFileDialog.getOpenFileName(self, tr("Open"), edit.text(), filt)
         if path:
             edit.setText(path)
 
@@ -661,7 +662,7 @@ class ExchangeDialog(QDialog):
                                                    self.xml_type.currentText(), rid, self._progress)
         except Exception as e:
             self._end_progress()
-            QMessageBox.critical(self, self.windowTitle(), "Import failed: %s" % e)
+            QMessageBox.critical(self, self.windowTitle(), tr("Import failed: %s") % e)
             return
         self._end_progress()
         self._say("LandXML: %d lines, %d points, %d parcels built (%d named)%s" % (
@@ -672,15 +673,15 @@ class ExchangeDialog(QDialog):
     def _dxf_tab(self):
         w = QWidget()
         f = QFormLayout(w)
-        info = QLabel("Writes the fabric's current lines, connections, points and parcels to a DXF for "
-                      "CAD, with the layers' symbols and labels.")
+        info = QLabel(tr("Writes the fabric's current lines, connections, points and parcels to a DXF for "
+                      "CAD, with the layers' symbols and labels."))
         info.setWordWrap(True)
         f.addRow(info)
         self.dxf_path = QLineEdit()
-        f.addRow("DXF file", _file_row(self.dxf_path, lambda: self._pick(self.dxf_path, "DXF (*.dxf)", True)))
-        self.dxf_view = QCheckBox("Only the current map view")
+        f.addRow(tr("DXF file"), _file_row(self.dxf_path, lambda: self._pick(self.dxf_path, "DXF (*.dxf)", True)))
+        self.dxf_view = QCheckBox(tr("Only the current map view"))
         f.addRow("", self.dxf_view)
-        b = QPushButton("Export")
+        b = QPushButton(tr("Export"))
         b.clicked.connect(self._export)
         f.addRow("", b)
         return w
@@ -707,31 +708,31 @@ class ExchangeDialog(QDialog):
     def _roll_tab(self):
         w = QWidget()
         f = QFormLayout(w)
-        note = QLabel("Current parcels, in this fabric's coordinate system, as "
+        note = QLabel(tr("Current parcels, in this fabric's coordinate system, as "
                       "F_county_mmddyyyy_parcels.shp with PARCELNO, ACRES, TYPE, SUBDIV, BLOCK and LOT. "
                       "Curves become straight segments in a shapefile. The CSV lists lineage since the date "
-                      "you pick: date, operation, parent number, child number, book, page and child acres.")
+                      "you pick: date, operation, parent number, child number, book, page and child acres."))
         note.setWordWrap(True)
         f.addRow(note)
         self.roll_dir = QLineEdit()
-        f.addRow("Folder", _file_row(self.roll_dir, self._pick_roll_dir))
+        f.addRow(tr("Folder"), _file_row(self.roll_dir, self._pick_roll_dir))
         self.roll_county = QLineEdit(self.fab.name if self.fab is not None else "")
-        f.addRow("County", self.roll_county)
+        f.addRow(tr("County"), self.roll_county)
         self.roll_on = QDateEdit(QDate.currentDate())
         self.roll_on.setCalendarPopup(True)
         self.roll_on.setDisplayFormat("MM/dd/yyyy")
-        f.addRow("File date", self.roll_on)
+        f.addRow(tr("File date"), self.roll_on)
         self.roll_since = QDateEdit(QDate(QDate.currentDate().year(), 1, 1))
         self.roll_since.setCalendarPopup(True)
         self.roll_since.setDisplayFormat("MM/dd/yyyy")
-        f.addRow("Changes since", self.roll_since)
-        b = QPushButton("Export tax roll")
+        f.addRow(tr("Changes since"), self.roll_since)
+        b = QPushButton(tr("Export tax roll"))
         b.clicked.connect(self._export_roll)
         f.addRow("", b)
         return w
 
     def _pick_roll_dir(self):
-        path = QFileDialog.getExistingDirectory(self, "Folder for the tax-roll shapefile")
+        path = QFileDialog.getExistingDirectory(self, tr("Folder for the tax-roll shapefile"))
         if path:
             self.roll_dir.setText(path)
 
@@ -739,7 +740,7 @@ class ExchangeDialog(QDialog):
         if self.fab is None:
             return
         if not self.roll_dir.text().strip():
-            QMessageBox.warning(self, self.windowTitle(), "Choose a folder.")
+            QMessageBox.warning(self, self.windowTitle(), tr("Choose a folder."))
             return
         try:
             shp, csv_path, n_parcels, n_changes = X.export_tax_roll(

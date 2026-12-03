@@ -26,6 +26,7 @@ from ..core.fabric import CONNECTIONS, EditSession
 from .issues_dialog import IssuesDialog
 from .legal_dialog import LegalDialog
 from .map_tools import PickPointTool
+from ..i18n import tr
 
 COL_TYPE, COL_BEARING, COL_VALUE, COL_RADIUS, COL_SIDE, COL_CURVE_BY, COL_DIR = range(7)
 HEADERS = ["Type", "Bearing", "Distance / value", "Radius", "Side", "Curve by", "Bearing is"]
@@ -37,7 +38,7 @@ ERR_BG = QColor(255, 220, 220)
 
 class TraverseDock(QDockWidget):
     def __init__(self, iface, manager, parent=None):
-        super().__init__("Parcel Fabric Traverse", parent or iface.mainWindow())
+        super().__init__(tr("Parcel Fabric Traverse"), parent or iface.mainWindow())
         self.setObjectName("ParcelFabricTraverseDock")
         self.iface = iface
         self.manager = manager
@@ -70,38 +71,38 @@ class TraverseDock(QDockWidget):
         lay = QVBoxLayout(w)
         form = QFormLayout()
         self.target = QComboBox()
-        self.target.setToolTip("Which lines layer the courses are written to")
-        form.addRow("Lines go to", self.target)
+        self.target.setToolTip(tr("Which lines layer the courses are written to"))
+        form.addRow(tr("Lines go to"), self.target)
         sp = QHBoxLayout()
         self.x = QLineEdit()
         self.y = QLineEdit()
-        self.x.setPlaceholderText("X (easting)")
-        self.y.setPlaceholderText("Y (northing)")
+        self.x.setPlaceholderText(tr("X (easting)"))
+        self.y.setPlaceholderText(tr("Y (northing)"))
         self.x.editingFinished.connect(self._recompute)
         self.y.editingFinished.connect(self._recompute)
-        pick = QPushButton("Pick")
-        pick.setToolTip("Click the point of beginning on the map (snaps to fabric points)")
+        pick = QPushButton(tr("Pick"))
+        pick.setToolTip(tr("Click the point of beginning on the map (snaps to fabric points)"))
         pick.clicked.connect(lambda: self.canvas.setMapTool(self.tool))
         sp.addWidget(self.x)
         sp.addWidget(self.y)
         sp.addWidget(pick)
-        form.addRow("Start point", sp)
+        form.addRow(tr("Start point"), sp)
         self.start_name = QLabel()
         self.start_name.setStyleSheet("color: palette(mid);")
         form.addRow("", self.start_name)
         self.use_tie = QCheckBox()
-        self.use_tie.setToolTip("Pick the point of commencement (e.g. the section corner) as the start point; "
-                                "the description's tie calls are run from it to the point of beginning")
+        self.use_tie.setToolTip(tr("Pick the point of commencement (e.g. the section corner) as the start point; "
+                                "the description's tie calls are run from it to the point of beginning"))
         self.use_tie.toggled.connect(self._recompute)
         self.use_tie.hide()
         form.addRow("", self.use_tie)
         self.g2g = QLabel()
         self.g2g.setWordWrap(True)
-        form.addRow("Ground to grid", self.g2g)
+        form.addRow(tr("Ground to grid"), self.g2g)
         lay.addLayout(form)
 
         self.table = QTableWidget(0, len(HEADERS))
-        self.table.setHorizontalHeaderLabels(HEADERS)
+        self.table.setHorizontalHeaderLabels([tr(label) for label in HEADERS])
         self.table.verticalHeader().setDefaultSectionSize(26)
         self.table.horizontalHeader().setSectionResizeMode(COL_BEARING, QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -124,20 +125,20 @@ class TraverseDock(QDockWidget):
         lay.addLayout(rowb)
 
         opts = QHBoxLayout()
-        self.closed = QCheckBox("Closed loop")
+        self.closed = QCheckBox(tr("Closed loop"))
         self.closed.setChecked(True)
         self.closed.toggled.connect(self._recompute)
         self.adjust = QComboBox()
-        self.adjust.addItem("No adjustment", "none")
-        self.adjust.addItem("Compass rule", "compass")
+        self.adjust.addItem(tr("No adjustment"), "none")
+        self.adjust.addItem(tr("Compass rule"), "compass")
         self.adjust.currentIndexChanged.connect(lambda *_: self._recompute())
         self.target.currentIndexChanged.connect(lambda *_: self._recompute())
         self.dimsrc = QComboBox()
         self.dimsrc.addItems(["Record", "Measured", "Computed", "Estimated"])
-        self.dimsrc.setToolTip("Where these dimensions came from (saved on each line)")
+        self.dimsrc.setToolTip(tr("Where these dimensions came from (saved on each line)"))
         opts.addWidget(self.closed)
         opts.addWidget(self.adjust)
-        opts.addWidget(QLabel("Source"))
+        opts.addWidget(QLabel(tr("Source")))
         opts.addWidget(self.dimsrc)
         opts.addStretch(1)
         lay.addLayout(opts)
@@ -148,21 +149,21 @@ class TraverseDock(QDockWidget):
         lay.addWidget(self.result_lbl)
 
         cr = QHBoxLayout()
-        self.build_after = QCheckBox("Build parcel in the preview")
+        self.build_after = QCheckBox(tr("Build parcel in the preview"))
         self.build_after.setChecked(True)
-        self.build_after.setToolTip("The parcel is previewed with the lines and points, and saved with them")
-        create = QPushButton("Preview")
-        create.setToolTip("Put the lines, points and parcel on the map without saving")
+        self.build_after.setToolTip(tr("The parcel is previewed with the lines and points, and saved with them"))
+        create = QPushButton(tr("Preview"))
+        create.setToolTip(tr("Put the lines, points and parcel on the map without saving"))
         create.setDefault(True)
         create.clicked.connect(self._create)
-        self.save_btn = QPushButton("Save")
-        self.save_btn.setToolTip("Save the previewed lines, points and parcels to the active record. "
-                                 "Available when the traverse is good.")
+        self.save_btn = QPushButton(tr("Save"))
+        self.save_btn.setToolTip(tr("Save the previewed lines, points and parcels to the active record. "
+                                 "Available when the traverse is good."))
         self.save_btn.setEnabled(False)
         self.save_btn.clicked.connect(self._save)
-        cmp_btn = QPushButton("Compare to Selected Polygon")
-        cmp_btn.setToolTip("How well this traverse fits the polygon selected in the active layer "
-                           "(e.g. the existing county parcel)")
+        cmp_btn = QPushButton(tr("Compare to Selected Polygon"))
+        cmp_btn.setToolTip(tr("How well this traverse fits the polygon selected in the active layer "
+                           "(e.g. the existing county parcel)"))
         cmp_btn.clicked.connect(self._compare)
         cr.addWidget(self.build_after)
         cr.addStretch(1)
@@ -174,16 +175,16 @@ class TraverseDock(QDockWidget):
         self.fit = QDoubleSpinBox()
         self.fit.setRange(0.01, 50)
         self.fit.setValue(0.5)
-        self.fit.setSuffix(" ft")
-        self.fit.setToolTip("Corners this close to existing corners or lines are held to them, and courses along "
-                            "existing lines reuse them. For a split, corners further outside the parent are refused")
+        self.fit.setSuffix(tr(" ft"))
+        self.fit.setToolTip(tr("Corners this close to existing corners or lines are held to them, and courses along "
+                            "existing lines reuse them. For a split, corners further outside the parent are refused"))
         self.fit.valueChanged.connect(lambda *_: self._sync_save())
-        self.split_btn = QPushButton("Split Selected Parcel...")
-        self.split_btn.setToolTip("These courses are the land a deed conveys out of the selected fabric parcel")
+        self.split_btn = QPushButton(tr("Split Selected Parcel..."))
+        self.split_btn.setToolTip(tr("These courses are the land a deed conveys out of the selected fabric parcel"))
         self.split_btn.setEnabled(False)
         self.split_btn.clicked.connect(self._split)
         sr.addStretch(1)
-        sr.addWidget(QLabel("Fit to existing lines within"))
+        sr.addWidget(QLabel(tr("Fit to existing lines within")))
         sr.addWidget(self.fit)
         sr.addWidget(self.split_btn)
         lay.addLayout(sr)
@@ -222,7 +223,7 @@ class TraverseDock(QDockWidget):
         cur = self.target.currentText()
         self.target.clear()
         if fab is None:
-            self.result_lbl.setText("Add or create a parcel fabric first.")
+            self.result_lbl.setText(tr("Add or create a parcel fabric first."))
             return
         self.target.addItems(fab.parcel_types + ["Connections"])
         i = self.target.findText(cur)
@@ -296,7 +297,7 @@ class TraverseDock(QDockWidget):
 
     def _set_tie(self, tie):
         self.tie = list(tie)
-        self.use_tie.setText("Start point is the point of commencement (run %d tie call(s) to the POB)"
+        self.use_tie.setText(tr("Start point is the point of commencement (run %d tie call(s) to the POB)")
                              % len(self.tie))
         self.use_tie.setVisible(bool(self.tie))
         self.use_tie.setChecked(bool(self.tie))
@@ -420,28 +421,28 @@ class TraverseDock(QDockWidget):
             return
         scale, rot = self._record_g2g()
         rec = self.manager.active_record()
-        self.g2g.setText(("scale %.8f, rotation %s (from record %s)" % (
+        self.g2g.setText((tr("scale %.8f, rotation %s (from record %s)") % (
             scale, U.format_angle(rot, 1) if rot >= 0 else "-" + U.format_angle(-rot, 1),
             rec["Name"])) if rec is not None and (scale != 1.0 or rot != 0.0)
-            else "none (set QPF_ScaleFactor / QPF_Rotation on the record)")
+            else tr("none (set QPF_ScaleFactor / QPF_Rotation on the record)"))
         try:
             start = self._start()
         except ValueError as e:
-            self.result_lbl.setText("<span style='color:#b3261e'>%s</span>" % e)
+            self.result_lbl.setText(tr("<span style='color:#b3261e'>%s</span>") % e)
             return
         courses, errors = self._courses(fab)
         self.courses = courses
         if start is None:
             self.marker.hide()
-            self.result_lbl.setText("Enter or pick a start point.")
+            self.result_lbl.setText(tr("Enter or pick a start point."))
             return
         self.marker.setCenter(self._to_canvas_pt(fab, start))
         self.marker.show()
         if errors:
-            self.result_lbl.setText("<span style='color:#b3261e'>%s</span>" % "<br>".join(errors[:5]))
+            self.result_lbl.setText(tr("<span style='color:#b3261e'>%s</span>") % "<br>".join(errors[:5]))
             return
         if not courses:
-            self.result_lbl.setText("Enter courses.")
+            self.result_lbl.setText(tr("Enter courses."))
             return
         try:
             res = C.compute(start, courses, close_to=start if self.closed.isChecked() else False,
@@ -449,14 +450,14 @@ class TraverseDock(QDockWidget):
             self._draw(fab, res, start)
             why = self._blocker(fab, res, start)
         except ValueError as e:
-            self.result_lbl.setText("<span style='color:#b3261e'>%s</span>" % e)
+            self.result_lbl.setText(tr("<span style='color:#b3261e'>%s</span>") % e)
             return
         self.result = res
         self._sync_save()
         self.split_btn.setEnabled(not why and self.closed.isChecked())
         self.result_lbl.setText(self._summary(fab, res) + (
-            "<br><span style='color:#b3261e'>Can't be saved: %s</span>" % why if why
-            else "<br>Good. Preview it, then Save."))
+            tr("<br><span style='color:#b3261e'>Can't be saved: %s</span>") % why if why
+            else tr("<br>Good. Preview it, then Save.")))
 
     def _signature(self):
         """Everything a preview is made from, to tell when it is out of date."""
@@ -555,7 +556,7 @@ class TraverseDock(QDockWidget):
     def _picked(self, pt, name):
         self.x.setText(repr(pt.x()))        # every digit, so the start is exactly the picked point
         self.y.setText(repr(pt.y()))
-        self.start_name.setText("Starts on %s" % name if name else "")
+        self.start_name.setText(tr("Starts on %s") % name if name else "")
         self.iface.actionPan().trigger()
         self._recompute()
 
@@ -601,13 +602,13 @@ class TraverseDock(QDockWidget):
         fab = self.manager.active
         self._recompute()
         if fab is None or self.result is None or not self.closed.isChecked():
-            QMessageBox.information(self, "Compare", "Enter a closed traverse first.")
+            QMessageBox.information(self, tr("Compare"), tr("Enter a closed traverse first."))
             return
         lyr = self.iface.activeLayer()
         sel = list(lyr.getSelectedFeatures()) if lyr is not None and hasattr(lyr, "getSelectedFeatures") else []
         if lyr is None or getattr(lyr, "geometryType", lambda: None)() != _Q.GeometryType.Polygon or len(sel) != 1:
-            QMessageBox.information(self, "Compare", "Select ONE polygon in the active layer (e.g. the "
-                                    "existing parcel), then press Compare again.")
+            QMessageBox.information(self, tr("Compare"), tr("Select ONE polygon in the active layer (e.g. the "
+                                    "existing parcel), then press Compare again."))
             return
         ref = sel[0].geometry()
         ref.transform(QgsCoordinateTransform(lyr.crs(), fab.points.crs(), QgsProject.instance()))
@@ -629,8 +630,8 @@ class TraverseDock(QDockWidget):
             m[key] /= factor
         diff = (m["area"] - m["ref_area"]) / m["ref_area"] * 100 if m["ref_area"] else 0
         self.result_lbl.setText(self._summary(fab, self.result) + (
-            "<br><b>Against the selected polygon:</b> area %.3f ac vs %.3f ac (%+.2f%%), largest offset "
-            "%.2f ft, shifted %.2f ft %s, %.1f%% overlap." % (
+            tr("<br><b>Against the selected polygon:</b> area %.3f ac vs %.3f ac (%+.2f%%), largest offset "
+            "%.2f ft, shifted %.2f ft %s, %.1f%% overlap.") % (
                 m["area"] / 43560.0, m["ref_area"] / 43560.0, diff, m["hausdorff"], m["shift"],
                 U.azimuth_to_bearing(m["shift_az"]) if m["shift"] > 0.005 else "", m["overlap"] * 100)))
 
@@ -642,12 +643,12 @@ class TraverseDock(QDockWidget):
         self._discard_preview()         # its own points must not count as fabric points below
         self._recompute()
         if self.result is None:
-            QMessageBox.warning(self, "Traverse", "Fix the start point and courses first.")
+            QMessageBox.warning(self, tr("Traverse"), tr("Fix the start point and courses first."))
             return
         rec = self.manager.active_record_id
         if self.manager.active_record() is None:
-            QMessageBox.information(self, "Traverse", "Set an active record first (Records panel), so the lines "
-                                    "belong to a plat or deed.")
+            QMessageBox.information(self, tr("Traverse"), tr("Set an active record first (Records panel), so the lines "
+                                    "belong to a plat or deed."))
             return
         start = self._start()
         why = self._blocker(fab, self.result, start)
@@ -678,10 +679,10 @@ class TraverseDock(QDockWidget):
                         rep = build_parcels(fab, target, rec, session=ed, outline=fit.outline if fit else None)
                 staged = ed
         except EditError as e:
-            QMessageBox.warning(self, "Traverse", str(e))
+            QMessageBox.warning(self, tr("Traverse"), str(e))
             return
         except Exception as e:
-            QMessageBox.critical(self, "Traverse", "Could not preview the traverse: %s" % e)
+            QMessageBox.critical(self, tr("Traverse"), tr("Could not preview the traverse: %s") % e)
             return
         if staged is None:
             return
@@ -704,18 +705,20 @@ class TraverseDock(QDockWidget):
         self.band.reset(Qgis.GeometryType.Line)
         self.gap.reset(Qgis.GeometryType.Line)
         if why:
-            self.iface.messageBar().pushWarning("Parcel Fabric", msg + " It can't be saved: %s Clear throws it away "
-                                                "and leaves the courses." % why)
+            self.iface.messageBar().pushWarning(tr("Parcel Fabric"), msg + tr(" It can't be saved: %s Clear throws it away "
+                                                "and leaves the courses.") % why)
         else:
             self.iface.messageBar().pushSuccess(
-                "Parcel Fabric", msg + " Save keeps them. Clear throws them away and leaves the courses.")
+                tr("Parcel Fabric"), msg + tr(" Save keeps them. Clear throws them away and leaves the courses."))
 
     def _save(self):
+        from ..core.parcel_numbers import drop_unfiltered
+
         staged = self._staged
         fab = self.manager.active
         self._sync_save()
         if staged is None or fab is None or not self.save_btn.isEnabled():
-            QMessageBox.information(self, "Traverse", "Preview a good traverse first. Save writes that preview."
+            QMessageBox.information(self, tr("Traverse"), tr("Preview a good traverse first. Save writes that preview.")
                                     + (" " + self._staged_why if staged is not None else ""))
             return
         errors = []
@@ -727,6 +730,8 @@ class TraverseDock(QDockWidget):
             elif not lx.commitChanges():
                 errors.append("%s: %s" % (lx.name(), "; ".join(lx.commitErrors())))
                 lx.rollBack()
+            else:
+                drop_unfiltered(lx)
         left = [lx.name() for lx, _mark in staged.marks
                 if lx not in staged.held and lx.isEditable()]
         self._staged = None
@@ -735,13 +740,13 @@ class TraverseDock(QDockWidget):
         self._sync_save()
         self.canvas.refresh()
         if errors:
-            QMessageBox.critical(self, "Traverse", "Save failed - " + " | ".join(errors))
+            QMessageBox.critical(self, tr("Traverse"), tr("Save failed - ") + " | ".join(errors))
             return
         _dates(fab, [self._staged_rec])
         msg = "Traverse saved."
         if left:
             msg += " %s already had edits, so Save left those layers open." % ", ".join(left)
-        self.iface.messageBar().pushSuccess("Parcel Fabric", msg)
+        self.iface.messageBar().pushSuccess(tr("Parcel Fabric"), msg)
 
     def _split(self):
         fab = self.manager.active
@@ -758,8 +763,8 @@ class TraverseDock(QDockWidget):
                 seen[feat.id()] = feat
         sel = list(seen.values())
         if len(sel) != 1:
-            QMessageBox.information(self, "Split Parcel", "Select ONE parcel on Parcels or Unposted Parcels: the "
-                                    "parent this deed conveys land out of. It must already be in the fabric.")
+            QMessageBox.information(self, tr("Split Parcel"), tr("Select ONE parcel on Parcels or Unposted Parcels: the "
+                                    "parent this deed conveys land out of. It must already be in the fabric."))
             return
         self._discard_preview()
         parent = sel[0]
@@ -784,8 +789,8 @@ class TraverseDock(QDockWidget):
             elif len(plan.remainders) > 1:
                 text += "\n\nThe remainder is %d polygons under one parcel number." % len(plan.remainders)
             box = QMessageBox(QMessageBox.Icon.Question, title, text, parent=self)
-            keep = box.addButton("Remainder keeps the number", QMessageBox.ButtonRole.AcceptRole)
-            new = box.addButton("All pieces are new", QMessageBox.ButtonRole.AcceptRole)
+            keep = box.addButton(tr("Remainder keeps the number"), QMessageBox.ButtonRole.AcceptRole)
+            new = box.addButton(tr("All pieces are new"), QMessageBox.ButtonRole.AcceptRole)
             box.addButton(QMessageBox.StandardButton.Cancel)
             box.setDefaultButton(keep)
             box.exec()
@@ -797,7 +802,7 @@ class TraverseDock(QDockWidget):
             QMessageBox.warning(self, title, str(e))
             return
         except Exception as e:          # keep QGIS alive; show what happened
-            QMessageBox.critical(self, title, "Nothing was saved: %s" % e)
+            QMessageBox.critical(self, title, tr("Nothing was saved: %s") % e)
             return
         for lyr in drafts.source_layers(fab, (S.ROLE_PARCELS,)):
             lyr.removeSelection()
@@ -805,7 +810,7 @@ class TraverseDock(QDockWidget):
         if res.issues:
             IssuesDialog(self.iface, title, res.summary(), res.issues, fab.records.crs()).show()
         else:
-            self.iface.messageBar().pushSuccess("Parcel Fabric", "Split: " + res.summary())
+            self.iface.messageBar().pushSuccess(tr("Parcel Fabric"), tr("Split: ") + res.summary())
 
     def _build_problem(self, fab, outline, rep, n_lines):
         """Why the previewed parcel isn't good ('' when it built)."""

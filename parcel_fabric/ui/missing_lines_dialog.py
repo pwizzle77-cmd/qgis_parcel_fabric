@@ -12,6 +12,7 @@ from qgis.PyQt.QtWidgets import (
 )
 
 from ..core.fabric import CURRENT, type_expr
+from ..i18n import tr
 
 
 class MissingLinesDialog(QDialog):
@@ -19,24 +20,24 @@ class MissingLinesDialog(QDialog):
         super().__init__(parent or iface.mainWindow())
         self.iface = iface
         self.manager = manager
-        self.setWindowTitle("Create Missing Lines and Points")
+        self.setWindowTitle(tr("Create Missing Lines and Points"))
         self.setMinimumWidth(460)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         lay = QVBoxLayout(self)
         note = QLabel(
-            "Traces each parcel's boundary into fabric lines and corner points, the same way "
+            tr("Traces each parcel's boundary into fabric lines and corner points, the same way "
             "Import Parcels does for new rows - sharing a line between adjoining parcels instead "
             "of duplicating it. Safe to run again: a parcel that already has its lines is left "
             "alone. Use this on parcels that predate Import doing this on its own, or that were "
-            "added some other way.")
+            "added some other way."))
         note.setWordWrap(True)
         lay.addWidget(note)
 
         fab = manager.active
-        self.selected_opt = QRadioButton("Selected parcels only")
-        self.all_opt = QRadioButton("Every current parcel")
+        self.selected_opt = QRadioButton(tr("Selected parcels only"))
+        self.all_opt = QRadioButton(tr("Every current parcel"))
         n_sel = len(list(fab.parcels.getSelectedFeatures())) if fab is not None else 0
-        self.selected_opt.setText("Selected parcels only (%d selected)" % n_sel)
+        self.selected_opt.setText(tr("Selected parcels only (%d selected)") % n_sel)
         self.selected_opt.setChecked(n_sel > 0)
         self.all_opt.setChecked(n_sel == 0)
         lay.addWidget(self.selected_opt)
@@ -45,10 +46,10 @@ class MissingLinesDialog(QDialog):
         form = QFormLayout()
         self.ptype = QComboBox()
         if fab is not None:
-            self.ptype.addItem("All types", None)
+            self.ptype.addItem(tr("All types"), None)
             for t in fab.parcel_types:
                 self.ptype.addItem(t, t)
-        form.addRow("Parcel type (for \"Every current parcel\")", self.ptype)
+        form.addRow(tr("Parcel type (for \"Every current parcel\")"), self.ptype)
         lay.addLayout(form)
 
         self.status = QLabel("")
@@ -118,8 +119,8 @@ class MissingLinesDialog(QDialog):
             total = sum(len(g) for g in by_type.values())
             if not total:
                 self.bar.setVisible(False)
-                self.status.setText("Nothing to do.")
-                QMessageBox.information(self, self.windowTitle(), "Nothing to do.")
+                self.status.setText(tr("Nothing to do."))
+                QMessageBox.information(self, self.windowTitle(), tr("Nothing to do."))
                 return
             for ptype, gids in by_type.items():
                 def tell(done_n, _count, base=done, overall=total):
@@ -133,9 +134,9 @@ class MissingLinesDialog(QDialog):
                 try:
                     lm, pm = derive_lines_and_points(fab, ptype, gids, progress=tell)
                 except Exception as e:
-                    self.status.setText("Failed on parcel type %s: %s" % (ptype, e))
+                    self.status.setText(tr("Failed on parcel type %s: %s") % (ptype, e))
                     QMessageBox.critical(self, self.windowTitle(),
-                                         "Failed on parcel type %s: %s" % (ptype, e))
+                                         tr("Failed on parcel type %s: %s") % (ptype, e))
                     return
                 lines_made += lm
                 points_made += pm
@@ -149,5 +150,5 @@ class MissingLinesDialog(QDialog):
             return
         self.iface.mapCanvas().refresh()
         self.iface.messageBar().pushSuccess(
-            "Parcel Fabric", "Create Missing Lines and Points: %d parcel(s), %d line(s), %d point(s) added."
+            tr("Parcel Fabric"), tr("Create Missing Lines and Points: %d parcel(s), %d line(s), %d point(s) added.")
             % (total, lines_made, points_made))

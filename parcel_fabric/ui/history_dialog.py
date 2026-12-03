@@ -32,6 +32,7 @@ from ..core import history as H
 from ..core import lineage as L
 from ..core.fabric import PROP_FABRIC, quote
 from ..core.parcel_numbers import unfiltered
+from ..i18n import tr
 
 STEP = Qt.ItemDataRole.UserRole
 
@@ -43,7 +44,7 @@ class HistoryDialog(QDialog):
         self.manager = manager
         self.fabric = manager.active
         self.canvas = iface.mapCanvas()
-        self.setWindowTitle("Parcel History")
+        self.setWindowTitle(tr("Parcel History"))
         self.resize(560, 600)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.members, self.gen, self.steps, self.focus = set(), {}, [], None
@@ -54,22 +55,22 @@ class HistoryDialog(QDialog):
         lay = QVBoxLayout(self)
         row = QHBoxLayout()
         self.find = QLineEdit()
-        self.find.setPlaceholderText("Parcel number (current or retired)")
+        self.find.setPlaceholderText(tr("Parcel number (current or retired)"))
         self.find.returnPressed.connect(self._find)
-        go = QPushButton("Show")
+        go = QPushButton(tr("Show"))
         go.clicked.connect(self._find)
-        sel = QPushButton("Use Selected Parcel")
+        sel = QPushButton(tr("Use Selected Parcel"))
         sel.clicked.connect(lambda: self._from_selection(False))
         row.addWidget(self.find, 1)
         row.addWidget(go)
         row.addWidget(sel)
         lay.addLayout(row)
-        self.whole = QCheckBox("Whole family from the original parcel(s) "
-                               "(untick: this parcel and what came from it)")
+        self.whole = QCheckBox(tr("Whole family from the original parcel(s) "
+                               "(untick: this parcel and what came from it)"))
         self.whole.setChecked(True)
         self.whole.toggled.connect(lambda *_: self.focus and self.show_family(self.focus))
         lay.addWidget(self.whole)
-        self.head = QLabel("Pick a parcel to see its history.")
+        self.head = QLabel(tr("Pick a parcel to see its history."))
         self.head.setWordWrap(True)
         lay.addWidget(self.head)
 
@@ -81,10 +82,10 @@ class HistoryDialog(QDialog):
         play = QHBoxLayout()
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.valueChanged.connect(lambda v: self.list.setCurrentRow(v))
-        self.play_btn = QPushButton("Play")
+        self.play_btn = QPushButton(tr("Play"))
         self.play_btn.clicked.connect(self._toggle_play)
-        today = QPushButton("Today")
-        today.setToolTip("Show the family after the last split or merge")
+        today = QPushButton(tr("Today"))
+        today.setToolTip(tr("Show the family after the last split or merge"))
         today.clicked.connect(self._show_now)
         play.addWidget(self.slider, 1)
         play.addWidget(self.play_btn)
@@ -102,10 +103,10 @@ class HistoryDialog(QDialog):
             b.clicked.connect(slot)
             btns.addWidget(b)
         lay.addLayout(btns)
-        note = QLabel("Play starts with the original parcel, then the map after each split and merge. "
+        note = QLabel(tr("Play starts with the original parcel, then the map after each split and merge. "
                       "Dates come from each record's recorded date. Records without one sort last "
                       "(Check Fabric lists them) and still change the map. For a free time slider "
-                      "use QGIS's View > Panels > Temporal Controller.")
+                      "use QGIS's View > Panels > Temporal Controller."))
         note.setWordWrap(True)
         note.setStyleSheet("color: palette(mid);")
         lay.addWidget(note)
@@ -126,7 +127,7 @@ class HistoryDialog(QDialog):
         sel = list(self.fabric.parcels.getSelectedFeatures()) or list(self.hist.getSelectedFeatures())
         if len(sel) != 1:
             if not quiet:
-                QMessageBox.information(self, "Parcel History", "Select one parcel first.")
+                QMessageBox.information(self, tr("Parcel History"), tr("Select one parcel first."))
             return
         self.show_family(sel[0]["GlobalID"])
 
@@ -138,7 +139,7 @@ class HistoryDialog(QDialog):
         for f in unfiltered(self.fabric.parcels).getFeatures(req):
             self.show_family(f["GlobalID"])
             return
-        QMessageBox.information(self, "Parcel History", "No parcel has number %s." % num)
+        QMessageBox.information(self, tr("Parcel History"), tr("No parcel has number %s.") % num)
 
     # ------------------------------------------------------------------
     def _all_edges(self, gids, up):
@@ -188,8 +189,8 @@ class HistoryDialog(QDialog):
 
         i = L.parcel_info(self.fabric, gid)
         n_gen = (max(self.gen.values()) + 1) if self.gen else 1
-        self.head.setText("<b>%s</b> %s &nbsp;<span style='color:gray'>%d parcels, %d generation(s), %d step(s)"
-                          "</span>%s" % (i["number"] or "(no number)", html.escape(i["name"]),
+        self.head.setText(tr("<b>%s</b> %s &nbsp;<span style='color:gray'>%d parcels, %d generation(s), %d step(s)"
+                          "</span>%s") % (i["number"] or "(no number)", html.escape(i["name"]),
                                        len(self.members), n_gen, len(steps),
                                        "<br><span style='color:#a00'>INCOMPLETE: this family is larger "
                                        "than shown.</span>" if self.truncated else ""))
@@ -249,9 +250,9 @@ class HistoryDialog(QDialog):
             ids = [f.id() for f in self.hist.getFeatures(req)]
         self.hist.selectByIds(ids)
         if s["date"]:
-            self.setWindowTitle("Parcel History - %s" % s["date"])
+            self.setWindowTitle(tr("Parcel History - %s") % s["date"])
         else:
-            self.setWindowTitle("Parcel History")
+            self.setWindowTitle(tr("Parcel History"))
         self.canvas.refresh()
 
     def _show_now(self):
@@ -266,7 +267,7 @@ class HistoryDialog(QDialog):
             return
         if self.list.currentRow() >= len(self.steps) - 1:
             self.list.setCurrentRow(0)
-        self.play_btn.setText("Stop")
+        self.play_btn.setText(tr("Stop"))
         self.timer.start()
 
     def _next(self):
@@ -278,7 +279,7 @@ class HistoryDialog(QDialog):
 
     def _stop(self):
         self.timer.stop()
-        self.play_btn.setText("Play")
+        self.play_btn.setText(tr("Play"))
 
     # ------------------------------------------------------------------
     def _family_extent(self, crs=None):
@@ -330,16 +331,16 @@ class HistoryDialog(QDialog):
         self.members, self.steps, self.focus = set(), [], None
         self._retired_by = {}
         self.list.clear()
-        self.head.setText("Showing every parcel. Pick a parcel to see one family.")
+        self.head.setText(tr("Showing every parcel. Pick a parcel to see one family."))
 
     def _update_dates(self):
         try:
             n = H.refresh_dates(self.fabric)
         except Exception as e:
-            QMessageBox.critical(self, "Parcel History", str(e))
+            QMessageBox.critical(self, tr("Parcel History"), str(e))
             return
         H.set_project_time_range(self.fabric)
-        self.iface.messageBar().pushSuccess("Parcel History", "%d parcel(s) had their dates updated." % n)
+        self.iface.messageBar().pushSuccess(tr("Parcel History"), tr("%d parcel(s) had their dates updated.") % n)
         if self.focus:
             self.show_family(self.focus)
 
@@ -381,10 +382,10 @@ class HistoryDialog(QDialog):
 
     def _handout(self):
         if not self.steps:
-            QMessageBox.information(self, "Parcel History", "Show a parcel's family first.")
+            QMessageBox.information(self, tr("Parcel History"), tr("Show a parcel's family first."))
             return
         name = (self._label(self.focus) or "history").replace("/", "-")
-        path, _ = QFileDialog.getSaveFileName(self, "History handout", name + " history.html",
+        path, _ = QFileDialog.getSaveFileName(self, tr("History handout"), name + " history.html",
                                               "Web page (*.html)")
         if not path:
             return

@@ -20,6 +20,7 @@ from qgis.PyQt.QtWidgets import (
 from ..core import numbering as N
 from ..core import parcel_numbers as PN
 from ..core.fabric import EditSession
+from ..i18n import tr
 
 
 class NumbersDialog(QDialog):
@@ -28,16 +29,16 @@ class NumbersDialog(QDialog):
         self.iface = iface
         self.manager = manager
         self.fabric = manager.active
-        self.setWindowTitle("Assign Parcel Numbers")
+        self.setWindowTitle(tr("Assign Parcel Numbers"))
         self.resize(560, 460)
         lay = QVBoxLayout(self)
         self.sel_lbl = QLabel()
         self.sel_lbl.setWordWrap(True)
         lay.addWidget(self.sel_lbl)
 
-        self.rb_new = QRadioButton("New parcels - next unused ID in each parcel's section-township-range")
-        self.rb_split = QRadioButton("Splits of a parent parcel")
-        self.rb_type = QRadioButton("Type each parcel's roll ID")
+        self.rb_new = QRadioButton(tr("New parcels - next unused ID in each parcel's section-township-range"))
+        self.rb_split = QRadioButton(tr("Splits of a parent parcel"))
+        self.rb_type = QRadioButton(tr("Type each parcel's roll ID"))
         grp = QButtonGroup(self)
         grp.addButton(self.rb_new)
         grp.addButton(self.rb_split)
@@ -46,36 +47,36 @@ class NumbersDialog(QDialog):
         lay.addWidget(self.rb_new)
         lay.addWidget(self.rb_split)
         lay.addWidget(self.rb_type)
-        self.type_hint = QLabel("Type the roll's parcel ID in the last column. It does not have to be a "
-                                "section-township-range number.")
+        self.type_hint = QLabel(tr("Type the roll's parcel ID in the last column. It does not have to be a "
+                                "section-township-range number."))
         self.type_hint.setWordWrap(True)
         self.type_hint.setStyleSheet("color: palette(mid);")
         lay.addWidget(self.type_hint)
         prow = QHBoxLayout()
         prow.addSpacing(24)
-        prow.addWidget(QLabel("Parent number"))
+        prow.addWidget(QLabel(tr("Parent number")))
         self.parent_num = QLineEdit()
         self.parent_num.setPlaceholderText("12-4S-16-02942-000")
         prow.addWidget(self.parent_num, 1)
-        pick = QPushButton("Use selected parcel")
-        pick.setToolTip("Select the parent alone, press this, then select the new parcels")
+        pick = QPushButton(tr("Use selected parcel"))
+        pick.setToolTip(tr("Select the parent alone, press this, then select the new parcels"))
         pick.clicked.connect(self._parent_from_selection)
         prow.addWidget(pick)
         lay.addLayout(prow)
         self.parent_lbl = QLabel()
         self.parent_lbl.setStyleSheet("color: palette(mid);")
         lay.addWidget(self.parent_lbl)
-        self.retire = QCheckBox("Retire the parent with the active record")
+        self.retire = QCheckBox(tr("Retire the parent with the active record"))
         self.retire.setChecked(True)
         lay.addWidget(self.retire)
-        self.overwrite = QCheckBox("Replace numbers the selected parcels already have")
+        self.overwrite = QCheckBox(tr("Replace numbers the selected parcels already have"))
         lay.addWidget(self.overwrite)
 
-        prev = QPushButton("Preview")
+        prev = QPushButton(tr("Preview"))
         prev.clicked.connect(self._preview)
         lay.addWidget(prev)
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Parcel", "Now", "New number"])
+        self.table.setHorizontalHeaderLabels([tr("Parcel"), tr("Now"), tr("New number")])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
@@ -114,8 +115,8 @@ class NumbersDialog(QDialog):
 
     def _sync(self, *_):
         sel = self._selected()
-        self.sel_lbl.setText("<b>%d parcel(s) selected</b> on Parcels or Unposted Parcels. Select the parcels "
-                             "to number with the Select tool, then Preview." % len(sel))
+        self.sel_lbl.setText(tr("<b>%d parcel(s) selected</b> on Parcels or Unposted Parcels. Select the parcels "
+                             "to number with the Select tool, then Preview.") % len(sel))
         split = self.rb_split.isChecked()
         typed = self.rb_type.isChecked()
         self.parent_num.setEnabled(split)
@@ -133,27 +134,27 @@ class NumbersDialog(QDialog):
         except (KeyError, TypeError):
             posted = 1
         unposted = rec is not None and drafts.edits_are_unposted(posted)
-        self.retire.setText("Hold the parent until this record is posted" if unposted
-                            else "Retire the parent with the active record")
+        self.retire.setText(tr("Hold the parent until this record is posted") if unposted
+                            else tr("Retire the parent with the active record"))
         self.parent_lbl.setText("")
         if split and self.parent_num.text().strip():
             p = N.parse_number(self.parent_num.text())
             if p is None:
-                self.parent_lbl.setText("Not a section-township-range number. Type each child's roll ID instead.")
+                self.parent_lbl.setText(tr("Not a section-township-range number. Type each child's roll ID instead."))
             else:
                 f = PN.find_parcel(self.fabric, self.parent_num.text().strip())
                 if f is None:
-                    self.parent_lbl.setText("No parcel has this number - numbers will still follow it.")
+                    self.parent_lbl.setText(tr("No parcel has this number - numbers will still follow it."))
                 else:
                     state = "retired" if f["RetiredByRecord"] else "current"
-                    self.parent_lbl.setText("Parent found (%s)." % state)
+                    self.parent_lbl.setText(tr("Parent found (%s).") % state)
         self.table.setRowCount(0)
         self._planned = []
 
     def _parent_from_selection(self):
         sel = self._selected()
         if len(sel) != 1 or not sel[0]["ParcelNumber"]:
-            QMessageBox.information(self, "Parent", "Select just the parent parcel (it must have a number).")
+            QMessageBox.information(self, tr("Parent"), tr("Select just the parent parcel (it must have a number)."))
             return
         self.rb_split.setChecked(True)
         self.parent_num.setText(str(sel[0]["ParcelNumber"]))
@@ -194,7 +195,7 @@ class NumbersDialog(QDialog):
             self._planned = self._plan()
         except (ValueError, PN.NumberingNotSetUp, N.NumberError) as e:
             self._planned = []
-            QMessageBox.warning(self, "Assign Parcel Numbers", str(e))
+            QMessageBox.warning(self, tr("Assign Parcel Numbers"), str(e))
             return
         self.table.setRowCount(0)
         for f, before in sorted(self._planned, key=lambda x: x[0]["ParcelNumber"]):
@@ -211,15 +212,15 @@ class NumbersDialog(QDialog):
         sel = self._selected()
         if not sel:
             self._planned = []
-            QMessageBox.warning(self, "Assign Parcel Numbers", "Select the parcels to number first.")
+            QMessageBox.warning(self, tr("Assign Parcel Numbers"), tr("Select the parcels to number first."))
             return
         if not self.overwrite.isChecked():
             sel = [f for f in sel if not f["ParcelNumber"]]
             if not sel:
                 self._planned = []
-                QMessageBox.warning(self, "Assign Parcel Numbers",
-                                    "All selected parcels already have numbers "
-                                    "(tick 'Replace numbers' to renumber them).")
+                QMessageBox.warning(self, tr("Assign Parcel Numbers"),
+                                    tr("All selected parcels already have numbers "
+                                    "(tick 'Replace numbers' to renumber them)."))
                 return
         self.table.setRowCount(0)
         for f in sorted(sel, key=lambda f: f.id()):
@@ -249,15 +250,15 @@ class NumbersDialog(QDialog):
             try:
                 fields = N.fields_for(text)
             except N.NumberError as e:
-                QMessageBox.warning(self, "Assign Parcel Numbers", str(e))
+                QMessageBox.warning(self, tr("Assign Parcel Numbers"), str(e))
                 return
             if not fields["ParcelNumber"]:
-                QMessageBox.warning(self, "Assign Parcel Numbers",
-                                    "Type a roll ID in the New number column for every parcel.")
+                QMessageBox.warning(self, tr("Assign Parcel Numbers"),
+                                    tr("Type a roll ID in the New number column for every parcel."))
                 return
             if fields["ParcelNumber"] in seen:
-                QMessageBox.warning(self, "Assign Parcel Numbers",
-                                    "Parcel number %s is entered twice." % fields["ParcelNumber"])
+                QMessageBox.warning(self, tr("Assign Parcel Numbers"),
+                                    tr("Parcel number %s is entered twice.") % fields["ParcelNumber"])
                 return
             seen.append(fields["ParcelNumber"])
             rows.append((fid, fields))
@@ -269,8 +270,8 @@ class NumbersDialog(QDialog):
                 used.discard(old)
         for _fid, fields in rows:
             if fields["ParcelNumber"] in used:
-                QMessageBox.warning(self, "Assign Parcel Numbers",
-                                    "%s is already used by another parcel." % fields["ParcelNumber"])
+                QMessageBox.warning(self, tr("Assign Parcel Numbers"),
+                                    tr("%s is already used by another parcel.") % fields["ParcelNumber"])
                 return
             used.add(fields["ParcelNumber"])
         from ..core import drafts
@@ -281,9 +282,9 @@ class NumbersDialog(QDialog):
                         for k, v in fields.items():
                             ed.change(lyr, fid, k, v)
         except Exception as e:
-            QMessageBox.critical(self, "Assign Parcel Numbers", str(e))
+            QMessageBox.critical(self, tr("Assign Parcel Numbers"), str(e))
             return
-        self.iface.messageBar().pushSuccess("Parcel Fabric", "Numbered %d parcel(s)." % len(rows))
+        self.iface.messageBar().pushSuccess(tr("Parcel Fabric"), tr("Numbered %d parcel(s).") % len(rows))
         self.iface.mapCanvas().refresh()
         self._planned = []
         self.table.setRowCount(0)
@@ -303,8 +304,8 @@ class NumbersDialog(QDialog):
         retire_parent = None
         if self.rb_split.isChecked() and self.retire.isChecked():
             if not rec:
-                QMessageBox.warning(self, "Assign Parcel Numbers",
-                                    "Set an active record to retire the parent, or untick that option.")
+                QMessageBox.warning(self, tr("Assign Parcel Numbers"),
+                                    tr("Set an active record to retire the parent, or untick that option."))
                 return
             retire_parent = PN.find_parcel(self.fabric, self.parent_num.text().strip(), current_only=True)
         from ..core import drafts
@@ -319,7 +320,7 @@ class NumbersDialog(QDialog):
                     if retire_parent is not None:
                         ed.change(lyr, retire_parent.id(), "RetiredByRecord", rec)
         except Exception as e:
-            QMessageBox.critical(self, "Assign Parcel Numbers", str(e))
+            QMessageBox.critical(self, tr("Assign Parcel Numbers"), str(e))
             return
         if retire_parent is not None:
             from ..core.build import _dates
@@ -330,7 +331,7 @@ class NumbersDialog(QDialog):
             msg += " Parent %s %s." % (
                 self.parent_num.text().strip(),
                 "held until this record is posted" if drafts.is_unposted_gid(rec) else "retired")
-        self.iface.messageBar().pushSuccess("Parcel Fabric", msg)
+        self.iface.messageBar().pushSuccess(tr("Parcel Fabric"), msg)
         self.iface.mapCanvas().refresh()
         self._planned = []
         self.table.setRowCount(0)

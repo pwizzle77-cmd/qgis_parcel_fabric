@@ -10,6 +10,7 @@ from datetime import date
 from types import SimpleNamespace
 
 from qgis.core import (
+    Qgis,
     QgsExpression,
     QgsExpressionContext,
     QgsExpressionContextUtils,
@@ -30,7 +31,7 @@ from parcel_fabric.core import styles
 from parcel_fabric.core import units as U
 from parcel_fabric.core.build import _parcel_geometry, build_parcels
 from parcel_fabric.core.fabric import CURRENT, EditSession
-from parcel_fabric.core.geomio import fit_gap, polygon_rings
+from parcel_fabric.core.geomio import fit_gap, match_wkb_type, polygon_rings
 from parcel_fabric.core.qa import neighbor_issues, run_checks
 from parcel_fabric.ui.legal_writer_dialog import LegalWriterDialog
 
@@ -42,6 +43,37 @@ def box(x0, y0, x1, y1):
 
 
 class NeighborTests(unittest.TestCase):
+    def test_polygon_union_restores_arcs_only_for_supported_target_types(self):
+        curved = QgsGeometry.fromWkt(
+            "CurvePolygon (CompoundCurve ((0 0, 0 10, 10 10), "
+            "CircularString (10 10, 15 5, 10 0), (10 0, 0 0)))")
+        neighbor = box(-10, 0, 0, 10)
+        outline = QgsGeometry.unaryUnion([QgsGeometry(curved.constGet().segmentize()), neighbor])
+        wkb = Qgis.WkbType
+        for provider, uri, declared, expected, arcs in (
+            ("ogr", "fabric.gpkg|layername=Parcels", wkb.MultiSurface, wkb.MultiSurface, True),
+            ("postgres", "", wkb.MultiSurface, wkb.MultiSurface, True),
+            ("mssql", "", wkb.CurvePolygon, wkb.CurvePolygon, True),
+            ("mssql", "", wkb.MultiSurface, wkb.MultiPolygon, False),
+            ("oracle", "", wkb.CurvePolygon, wkb.CurvePolygon, True),
+            ("oracle", "", wkb.MultiPolygon, wkb.MultiPolygon, False),
+            ("ogr", "ODBC:Parcels|layername=notes.gpkg", wkb.MultiSurface, wkb.MultiPolygon, False),
+            ("ogr", "parcels.shp", wkb.Polygon, wkb.Polygon, False),
+        ):
+            with self.subTest(provider=provider, declared=declared):
+                target = SimpleNamespace(providerType=lambda: provider, source=lambda: uri,
+                                         wkbType=lambda: declared)
+                result = match_wkb_type(target, outline, boundary_sources=[curved, neighbor])
+                self.assertEqual(result.wkbType(), expected, result.asWkt())
+                self.assertEqual(result.constGet().hasCurvedSegments(), arcs)
+                flat = QgsGeometry(result.constGet().segmentize())
+                self.assertTrue(flat.isGeosValid())
+                self.assertLess(flat.symDifference(outline).area(), 1e-8)
+                if arcs:
+                    ext, _holes = polygon_rings(result)[0]
+                    arc, = [segment[1:] for segment in ext if segment[0] == "arc"]
+                    self.assertEqual(min(arc, arc[::-1]), ((10, 0), (15, 5), (10, 10)))
+
     def test_a_curved_subdivision_is_stored_as_a_straight_multipolygon(self):
         # SQL Server rejects MultiSurface WKT. Lots, blocks and subdivisions
         # are MultiPolygon, so a service curve has to be written as straight segments.

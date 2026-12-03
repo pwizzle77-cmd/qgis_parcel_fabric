@@ -16,12 +16,13 @@ from qgis.PyQt.QtCore import Qt
 from ..core import cogo as C
 from ..core import units as U
 from ..core.legal_import import parse, tie_courses
+from ..i18n import tr
 
 
 class LegalDialog(QDialog):
     def __init__(self, fabric_foot_m, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Paste Legal Description")
+        self.setWindowTitle(tr("Paste Legal Description"))
         self.resize(820, 600)
         self.foot_m = fabric_foot_m
         self.courses = []
@@ -30,7 +31,7 @@ class LegalDialog(QDialog):
 
         split = QSplitter(Qt.Orientation.Vertical)
         self.text = QPlainTextEdit()
-        self.text.setPlaceholderText("Paste ONE parcel's metes-and-bounds description here...")
+        self.text.setPlaceholderText(tr("Paste ONE parcel's metes-and-bounds description here..."))
         self.text.textChanged.connect(self._invalidate)
         split.addWidget(self.text)
 
@@ -38,24 +39,24 @@ class LegalDialog(QDialog):
         bl = QVBoxLayout(bottom)
         bl.setContentsMargins(0, 0, 0, 0)
         opts = QHBoxLayout()
-        self.all_boundary = QCheckBox("All calls are boundary (no separate commencement tie)")
+        self.all_boundary = QCheckBox(tr("All calls are boundary (no separate commencement tie)"))
         self.all_boundary.toggled.connect(self._invalidate)
         opts.addWidget(self.all_boundary)
         opts.addStretch(1)
-        opts.addWidget(QLabel('Plain "feet" means'))
+        opts.addWidget(QLabel(tr('Plain "feet" means')))
         self.feet = QComboBox()
-        self.feet.addItem("the fabric's foot", None)
-        self.feet.addItem("US survey feet", U.US_SURVEY_FOOT_M)
-        self.feet.addItem("International feet", U.INTL_FOOT_M)
+        self.feet.addItem(tr("the fabric's foot"), None)
+        self.feet.addItem(tr("US survey feet"), U.US_SURVEY_FOOT_M)
+        self.feet.addItem(tr("International feet"), U.INTL_FOOT_M)
         self.feet.currentIndexChanged.connect(self._invalidate)
         opts.addWidget(self.feet)
-        extract = QPushButton("Extract calls for review")
+        extract = QPushButton(tr("Extract calls for review"))
         extract.clicked.connect(self._extract)
         opts.addWidget(extract)
         bl.addLayout(opts)
 
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Part", "Source clause", "Result"])
+        self.table.setHorizontalHeaderLabels([tr("Part"), tr("Source clause"), tr("Result")])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setWordWrap(True)
@@ -70,11 +71,11 @@ class LegalDialog(QDialog):
         lay.addWidget(split)
 
         row = QHBoxLayout()
-        self.reviewed = QCheckBox("I checked every call against the document")
+        self.reviewed = QCheckBox(tr("I checked every call against the document"))
         self.reviewed.toggled.connect(self._sync)
-        self.load = QPushButton("Load into Traverse")
+        self.load = QPushButton(tr("Load into Traverse"))
         self.load.clicked.connect(self.accept)
-        cancel = QPushButton("Cancel")
+        cancel = QPushButton(tr("Cancel"))
         cancel.clicked.connect(self.reject)
         row.addWidget(self.reviewed)
         row.addStretch(1)
@@ -126,11 +127,11 @@ class LegalDialog(QDialog):
                 self.table.setItem(r, col, it)
         self.table.resizeRowsToContents()
         if problems:
-            self.status.setText("%d boundary call(s) need fixing - correct the text and extract "
-                                "again, or type the calls in Traverse." % len(problems))
+            self.status.setText(tr("%d boundary call(s) need fixing - correct the text and extract "
+                                "again, or type the calls in Traverse.") % len(problems))
             return
         if not courses:
-            self.status.setText("No boundary courses found.")
+            self.status.setText(tr("No boundary courses found."))
             return
         self.courses = courses
         self.tie = tie_courses(rows, self.foot_m, self.feet.currentData())
@@ -138,7 +139,7 @@ class LegalDialog(QDialog):
         res = C.compute((0.0, 0.0), courses, close_to=(0.0, 0.0))
         close = "closes exactly" if res.misclose < 0.005 else "MISCLOSE %.2f ft (1:%s) - check the calls" % (
             res.misclose, "{:,}".format(int(res.ratio)))
-        self.status.setText("%d boundary course(s) ready; %s. Review them, tick the box, then load."
+        self.status.setText(tr("%d boundary course(s) ready; %s. Review them, tick the box, then load.")
                             % (len(courses), close))
         self._sync()
 

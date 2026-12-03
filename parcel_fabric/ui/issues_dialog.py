@@ -10,6 +10,7 @@ from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QApplication, QDialog, QDialogButtonBox, QHeaderView, QLabel,
     QProgressBar, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
+from ..i18n import tr
 
 SEV_COLORS = {"error": "#b3261e", "warning": "#8a5a00", "info": "#555555"}
 
@@ -34,7 +35,7 @@ class IssuesDialog(QDialog):
         self.bar.setVisible(False)
         lay.addWidget(self.bar)
         self.table = QTableWidget(0, 2)
-        self.table.setHorizontalHeaderLabels(["Severity", "Problem"])
+        self.table.setHorizontalHeaderLabels([tr("Severity"), tr("Problem")])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -43,7 +44,7 @@ class IssuesDialog(QDialog):
         lay.addWidget(self.table)
         self.show_issues(issues, summary)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        zoom = bb.addButton("Zoom to Error", QDialogButtonBox.ButtonRole.ActionRole)
+        zoom = bb.addButton(tr("Zoom to Error"), QDialogButtonBox.ButtonRole.ActionRole)
         zoom.clicked.connect(self._zoom_selected)
         bb.rejected.connect(self.close)
         lay.addWidget(bb)
@@ -65,8 +66,8 @@ class IssuesDialog(QDialog):
 
     def show_issues(self, issues, summary):
         self.bar.setVisible(False)
-        self.status.setText(summary + "   Double-click a row, or Zoom to Error. "
-                            "Marks stay on the map until this window closes.")
+        self.status.setText(summary + tr("   Double-click a row, or Zoom to Error. "
+                            "Marks stay on the map until this window closes."))
         self._mark()
         order = {"error": 0, "warning": 1, "info": 2}
         self.issues = sorted(issues or [], key=lambda i: order.get(i.severity, 3))

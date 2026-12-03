@@ -13,6 +13,7 @@ from qgis.PyQt.QtWidgets import (
 
 from ..core import documents as D
 from ..core import schema as S
+from ..i18n import tr
 
 DOC_FILTER = "Documents (*.pdf *.tif *.tiff *.jpg *.jpeg *.png *.dwg *.dxf *.doc *.docx);;All files (*)"
 
@@ -22,7 +23,7 @@ def open_document(parent, path):
         return
     url = QUrl(path) if "://" in path else QUrl.fromLocalFile(path)
     if url.isLocalFile() and not os.path.exists(url.toLocalFile()):
-        QMessageBox.warning(parent, "Document", "File not found:\n%s" % path)
+        QMessageBox.warning(parent, tr("Document"), tr("File not found:\n%s") % path)
         return
     QDesktopServices.openUrl(url)
 
@@ -35,7 +36,7 @@ class RecordDialog(QDialog):
         self.fabric = fabric
         self.editing = values is not None
         values = values or {}
-        self.setWindowTitle("Edit Record" if self.editing else "New Record")
+        self.setWindowTitle(tr("Edit Record") if self.editing else tr("New Record"))
         self.setMinimumWidth(480)
         self.doc_src = None          # a newly chosen file to store on OK
 
@@ -49,17 +50,17 @@ class RecordDialog(QDialog):
         bp = QHBoxLayout()
         self.book = QLineEdit(str(values.get("book") or ""))
         self.page = QLineEdit(str(values.get("page") or ""))
-        self.book.setPlaceholderText("Book")
-        self.page.setPlaceholderText("Page")
+        self.book.setPlaceholderText(tr("Book"))
+        self.page.setPlaceholderText(tr("Page"))
         bp.addWidget(self.book)
-        bp.addWidget(QLabel("Page"))
+        bp.addWidget(QLabel(tr("Page")))
         bp.addWidget(self.page)
         self.parcel_id = QLineEdit(str(values.get("parcel_id") or ""))
-        self.parcel_id.setPlaceholderText("Tax roll id, when there is no book and page")
+        self.parcel_id.setPlaceholderText(tr("Tax roll id, when there is no book and page"))
         self.parcel_id.setMaxLength(30)
         self.name = QLineEdit(str(values.get("name") or ""))
-        self.name.setPlaceholderText("Leave blank to use the type, book and page, or the parcel id")
-        self.has_date = QCheckBox("Recorded on")
+        self.name.setPlaceholderText(tr("Leave blank to use the type, book and page, or the parcel id"))
+        self.has_date = QCheckBox(tr("Recorded on"))
         d = values.get("date")
         self.date = QDateEdit(d if isinstance(d, QDate) and d.isValid() else QDate.currentDate())
         self.date.setCalendarPopup(True)
@@ -73,12 +74,12 @@ class RecordDialog(QDialog):
 
         drow = QHBoxLayout()
         self.doc = QLineEdit(str(values.get("doc_url") or ""))
-        self.doc.setPlaceholderText("Attach a scan, or paste a link")
+        self.doc.setPlaceholderText(tr("Attach a scan, or paste a link"))
         self.doc.textEdited.connect(lambda *_: setattr(self, "doc_src", None))
-        attach = QPushButton("Attach...")
-        attach.setToolTip("Pick a file; it is copied into the document folder and renamed")
+        attach = QPushButton(tr("Attach..."))
+        attach.setToolTip(tr("Pick a file; it is copied into the document folder and renamed"))
         attach.clicked.connect(self._attach)
-        opn = QPushButton("Open")
+        opn = QPushButton(tr("Open"))
         opn.clicked.connect(lambda: open_document(self, self.doc_src or self.doc.text().strip()))
         drow.addWidget(self.doc, 1)
         drow.addWidget(attach)
@@ -88,7 +89,7 @@ class RecordDialog(QDialog):
         self.doc_hint.setStyleSheet("color: palette(mid);")
 
         self.basis = QLineEdit(str(values.get("basis") or ""))
-        self.basis.setPlaceholderText("e.g. East line of Section 12 = N 0°12'30\" W")
+        self.basis.setPlaceholderText(tr("e.g. East line of Section 12 = N 0°12'30\" W"))
         g2g = QHBoxLayout()
         self.scale = QDoubleSpinBox()
         self.scale.setDecimals(8)
@@ -100,33 +101,33 @@ class RecordDialog(QDialog):
         self.rotation.setRange(-45, 45)
         self.rotation.setSuffix("°")
         self.rotation.setValue(float(values.get("rotation") or 0.0))
-        g2g.addWidget(QLabel("Scale"))
+        g2g.addWidget(QLabel(tr("Scale")))
         g2g.addWidget(self.scale)
-        g2g.addWidget(QLabel("Rotation"))
+        g2g.addWidget(QLabel(tr("Rotation")))
         g2g.addWidget(self.rotation)
         self.notes = QPlainTextEdit(str(values.get("notes") or ""))
         self.notes.setMaximumHeight(70)
 
-        form.addRow("Type", self.rtype)
-        form.addRow("Book", bp)
-        form.addRow("Parcel ID", self.parcel_id)
-        form.addRow("Name", self.name)
+        form.addRow(tr("Type"), self.rtype)
+        form.addRow(tr("Book"), bp)
+        form.addRow(tr("Parcel ID"), self.parcel_id)
+        form.addRow(tr("Name"), self.name)
         form.addRow(self.has_date, self.date)
-        form.addRow("Document", drow)
+        form.addRow(tr("Document"), drow)
         form.addRow("", self.doc_hint)
-        form.addRow("Basis of bearing", self.basis)
-        form.addRow("Ground to grid", g2g)
-        form.addRow("Notes", self.notes)
+        form.addRow(tr("Basis of bearing"), self.basis)
+        form.addRow(tr("Ground to grid"), g2g)
+        form.addRow(tr("Notes"), self.notes)
         lay.addLayout(form)
-        self.hold = QCheckBox("Hold this record until it is posted")
-        self.hold.setToolTip("Checked: parcels you draw stay on Unposted Parcels until you post this record. "
+        self.hold = QCheckBox(tr("Hold this record until it is posted"))
+        self.hold.setToolTip(tr("Checked: parcels you draw stay on Unposted Parcels until you post this record. "
                              "The live map keeps the parcels they replace. "
-                             "Uncheck only when this record should go straight onto the live map.")
+                             "Uncheck only when this record should go straight onto the live map."))
         from ..core.drafts import edits_are_unposted
         self.hold.setChecked(True if not self.editing else edits_are_unposted(values.get("posted")))
         lay.addWidget(self.hold)
-        self.activate = QCheckBox("Start mapping now (make this the active record)")
-        self.activate.setToolTip("Leave this off to file the deed now and draw it later")
+        self.activate = QCheckBox(tr("Start mapping now (make this the active record)"))
+        self.activate.setToolTip(tr("Leave this off to file the deed now and draw it later"))
         self.activate.setChecked(False)
         self.activate.setVisible(not self.editing)
         lay.addWidget(self.activate)
@@ -153,18 +154,18 @@ class RecordDialog(QDialog):
         root, fpat, npat = self._doc_settings()
         src = self.doc_src
         if not root:
-            self.doc_hint.setText("No document folder is set, so attached files stay where they are "
-                                  "(Fabric Settings > Documents).")
+            self.doc_hint.setText(tr("No document folder is set, so attached files stay where they are "
+                                  "(Fabric Settings > Documents)."))
             return
         if not src:
             self.doc_hint.setText("")
             return
         rel = D.relative_path(fpat, npat, self._token_values(), os.path.splitext(src)[1])
-        self.doc_hint.setText("Will be copied to:  %s" % os.path.join(root, *rel))
+        self.doc_hint.setText(tr("Will be copied to:  %s") % os.path.join(root, *rel))
 
     def _attach(self):
         start = os.path.dirname(self.doc.text()) if os.path.isfile(self.doc.text()) else ""
-        p, _ = QFileDialog.getOpenFileName(self, "Attach document", start, DOC_FILTER)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Attach document"), start, DOC_FILTER)
         if not p:
             return
         self.doc_src = p
@@ -175,7 +176,7 @@ class RecordDialog(QDialog):
         if not (self.name.text().strip() or self.book.text().strip() or self.page.text().strip()
                 or self.parcel_id.text().strip()):
             QMessageBox.warning(self, self.windowTitle(),
-                                "Enter a book and page, a parcel id, or a name.")
+                                tr("Enter a book and page, a parcel id, or a name."))
             return
         self.accept()
 
@@ -226,8 +227,8 @@ class RecordDialog(QDialog):
         target = D.target_for(root, fpat, npat, vals, os.path.splitext(path)[1])
         if os.path.normcase(os.path.abspath(target)) == os.path.normcase(os.path.abspath(path)):
             return None
-        if QMessageBox.question(self, "Rename document",
-                                "Rename the stored document to match the record?\n\n%s\n→ %s"
+        if QMessageBox.question(self, tr("Rename document"),
+                                tr("Rename the stored document to match the record?\n\n%s\n→ %s")
                                 % (path, target)) != QMessageBox.StandardButton.Yes:
             return None
         return D.store(path, root, fpat, npat, vals, move=True)

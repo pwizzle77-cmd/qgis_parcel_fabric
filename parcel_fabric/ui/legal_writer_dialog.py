@@ -20,6 +20,7 @@ from ..core import legal_writer as W
 from ..core import units as U
 from ..core.geomio import fit_gap, parts_of, polygon_rings, to_crs, unit_word
 from ..core.legal_import import parse
+from ..i18n import tr
 
 HEADER_KEY = "ParcelFabric/legal_header"
 # 0.10.26 and earlier saved this. Treat it as unset so another county does not keep seeing it.
@@ -41,7 +42,7 @@ class LegalWriterDialog(QDialog):
         self.iface = iface
         self.manager = manager
         self.canvas = iface.mapCanvas()
-        self.setWindowTitle("Write Legal Description")
+        self.setWindowTitle(tr("Write Legal Description"))
         self.resize(640, 720)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.layer = self.feature = None
@@ -59,8 +60,8 @@ class LegalWriterDialog(QDialog):
         row = QHBoxLayout()
         self.src = QLabel()
         self.src.setWordWrap(True)
-        use = QPushButton("Use Selection")
-        use.setToolTip("Use the polygon selected in the active layer (any layer)")
+        use = QPushButton(tr("Use Selection"))
+        use.setToolTip(tr("Use the polygon selected in the active layer (any layer)"))
         use.clicked.connect(self._use_selection)
         row.addWidget(self.src, 1)
         row.addWidget(use)
@@ -70,78 +71,78 @@ class LegalWriterDialog(QDialog):
         self.crs = QgsProjectionSelectionWidget()
         fab = manager.active
         self.crs.setCrs(fab.parcels.crs() if fab is not None else QgsProject.instance().crs())
-        form.addRow("Measure in", self.crs)
+        form.addRow(tr("Measure in"), self.crs)
         pob = QHBoxLayout()
         self.pob_mode = QComboBox()
-        self.pob_mode.addItem("Most northwesterly corner", "nw")
-        self.pob_mode.addItem("Corner nearest a point I click", "pick")
-        pick_pob = QPushButton("Pick")
+        self.pob_mode.addItem(tr("Most northwesterly corner"), "nw")
+        self.pob_mode.addItem(tr("Corner nearest a point I click"), "pick")
+        pick_pob = QPushButton(tr("Pick"))
         pick_pob.clicked.connect(lambda: self._start_pick("pob"))
         pob.addWidget(self.pob_mode, 1)
         pob.addWidget(pick_pob)
-        form.addRow("Point of beginning", pob)
+        form.addRow(tr("Point of beginning"), pob)
         self.direction = QComboBox()
-        self.direction.addItem("Clockwise", True)
-        self.direction.addItem("Counter-clockwise", False)
-        form.addRow("Direction", self.direction)
+        self.direction.addItem(tr("Clockwise"), True)
+        self.direction.addItem(tr("Counter-clockwise"), False)
+        form.addRow(tr("Direction"), self.direction)
         com = QHBoxLayout()
-        self.commence = QCheckBox("Commence at")
+        self.commence = QCheckBox(tr("Commence at"))
         self.commence_text = QLineEdit("the Northwest corner of Section 12, Township 4 South, Range 16 East")
-        pick_c = QPushButton("Pick")
-        pick_c.setToolTip("Click the commencement point (e.g. a section corner)")
+        pick_c = QPushButton(tr("Pick"))
+        pick_c.setToolTip(tr("Click the commencement point (e.g. a section corner)"))
         pick_c.clicked.connect(lambda: self._start_pick("commence"))
         com.addWidget(self.commence)
         com.addWidget(self.commence_text, 1)
         com.addWidget(pick_c)
-        form.addRow("Tie", com)
+        form.addRow(tr("Tie"), com)
         fmt = QHBoxLayout()
         self.sec_dec = QSpinBox()
         self.sec_dec.setRange(0, 2)
         self.dist_dec = QSpinBox()
         self.dist_dec.setRange(0, 4)
         self.dist_dec.setValue(2)
-        fmt.addWidget(QLabel("Seconds decimals"))
+        fmt.addWidget(QLabel(tr("Seconds decimals")))
         fmt.addWidget(self.sec_dec)
-        fmt.addWidget(QLabel("Distance decimals"))
+        fmt.addWidget(QLabel(tr("Distance decimals")))
         fmt.addWidget(self.dist_dec)
         fmt.addStretch(1)
-        form.addRow("Format", fmt)
+        form.addRow(tr("Format"), fmt)
         cl = QHBoxLayout()
         self.merge = QDoubleSpinBox()
         self.merge.setRange(0, 3600)
         self.merge.setValue(1)
-        self.merge.setSuffix(" sec")
-        self.merge.setToolTip("Join straight courses whose bearings differ by less than this")
+        self.merge.setSuffix(tr(" sec"))
+        self.merge.setToolTip(tr("Join straight courses whose bearings differ by less than this"))
         self.short = QDoubleSpinBox()
         self.short.setRange(0, 10)
         self.short.setDecimals(2)
-        self.short.setSuffix(" ft")
-        self.short.setToolTip("Fold courses shorter than this into the course before")
-        cl.addWidget(QLabel("Join bearings within"))
+        self.short.setSuffix(tr(" ft"))
+        self.short.setToolTip(tr("Fold courses shorter than this into the course before"))
+        cl.addWidget(QLabel(tr("Join bearings within")))
         cl.addWidget(self.merge)
-        cl.addWidget(QLabel("Drop courses under"))
+        cl.addWidget(QLabel(tr("Drop courses under")))
         cl.addWidget(self.short)
         cl.addStretch(1)
-        form.addRow("Clean up", cl)
+        form.addRow(tr("Clean up"), cl)
         ar = QHBoxLayout()
-        self.arcs = QCheckBox("Find curves in densified arcs, within")
+        self.arcs = QCheckBox(tr("Find curves in densified arcs, within"))
         self.arcs.setChecked(True)
         self.arc_tol = QDoubleSpinBox()
         self.arc_tol.setDecimals(3)
         self.arc_tol.setRange(0.001, 5)
         self.arc_tol.setValue(0.02)
-        self.arc_tol.setSuffix(" ft")
+        self.arc_tol.setSuffix(tr(" ft"))
         ar.addWidget(self.arcs)
         ar.addWidget(self.arc_tol)
         ar.addStretch(1)
         form.addRow("", ar)
         self.header = QPlainTextEdit(_saved_header())
         self.header.setMaximumHeight(60)
-        self.header.setToolTip("{str} is replaced by the section, township and range (if numbering is set up)")
-        form.addRow("Opening", self.header)
+        self.header.setToolTip(tr("{str} is replaced by the section, township and range (if numbering is set up)"))
+        form.addRow(tr("Opening"), self.header)
         lay.addLayout(form)
 
-        gen = QPushButton("Write Description")
+        gen = QPushButton(tr("Write Description"))
         gen.setDefault(True)
         gen.clicked.connect(self._write)
         lay.addWidget(gen)
@@ -151,9 +152,9 @@ class LegalWriterDialog(QDialog):
         self.check.setWordWrap(True)
         lay.addWidget(self.check)
         bot = QHBoxLayout()
-        copy = QPushButton("Copy")
+        copy = QPushButton(tr("Copy"))
         copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.out.toPlainText()))
-        save = QPushButton("Save as Text...")
+        save = QPushButton(tr("Save as Text..."))
         save.clicked.connect(self._save)
         bot.addStretch(1)
         bot.addWidget(copy)
@@ -169,10 +170,10 @@ class LegalWriterDialog(QDialog):
         sel = list(lyr.getSelectedFeatures()) if ok else []
         if not ok or len(sel) != 1:
             self.layer = self.feature = None
-            self.src.setText("<span style='color:#b3261e'>Select ONE polygon in the active layer, then "
-                             "press Use Selection.</span>")
+            self.src.setText(tr("<span style='color:#b3261e'>Select ONE polygon in the active layer, then "
+                             "press Use Selection.</span>"))
             if not quiet:
-                QMessageBox.information(self, self.windowTitle(), "Select one polygon in the active layer.")
+                QMessageBox.information(self, self.windowTitle(), tr("Select one polygon in the active layer."))
             return
         self.layer, self.feature = lyr, sel[0]
         label = ""
@@ -180,7 +181,7 @@ class LegalWriterDialog(QDialog):
             if k in lyr.fields().names() and sel[0][k]:
                 label = str(sel[0][k])
                 break
-        self.src.setText("Describing <b>%s</b> from layer <b>%s</b>." % (label or "#%d" % sel[0].id(), lyr.name()))
+        self.src.setText(tr("Describing <b>%s</b> from layer <b>%s</b>.") % (label or "#%d" % sel[0].id(), lyr.name()))
         self.pob_xy = None
         self.marker.hide()
 
@@ -237,12 +238,13 @@ class LegalWriterDialog(QDialog):
         crs = self.crs.crs()
         unit = unit_word(crs)
         if unit is None:
-            QMessageBox.warning(self, self.windowTitle(), "Pick a projected coordinate system in feet or "
+            QMessageBox.warning(self, self.windowTitle(), tr("Pick a projected coordinate system in feet or "
                                 "meters under 'Measure in' (e.g. your State Plane zone). Web Mercator can't "
-                                "be used: it distorts distances and bearings.")
+                                "be used: it distorts distances and bearings."))
             return
         geom = to_crs(self.feature.geometry(), self.layer.crs(), crs)
-        parts = polygon_rings(geom)
+        parts = [(ext, holes, part)
+                 for (ext, holes), part in zip(polygon_rings(geom), parts_of(geom))]
         if not parts:
             return
         parts.sort(key=lambda p: abs(W.signed_area(p[0])), reverse=True)
@@ -251,8 +253,8 @@ class LegalWriterDialog(QDialog):
         commence = None
         if self.commence.isChecked():
             if self.commence_xy is None:
-                QMessageBox.information(self, self.windowTitle(), "Pick the commencement point on the map "
-                                        "(or untick Commence at).")
+                QMessageBox.information(self, self.windowTitle(), tr("Pick the commencement point on the map "
+                                        "(or untick Commence at)."))
                 return
             commence = (self.commence_text.text().strip(), self.commence_xy)
         header = self.header.toPlainText()
@@ -260,14 +262,12 @@ class LegalWriterDialog(QDialog):
         if "{str}" in header:
             header = header.replace("{str}", self._str_text(self.feature.geometry()))
         texts, checks = [], []
-        part_geoms = parts_of(geom)
-        for k, (ext, holes) in enumerate(parts, 1):
+        for k, (ext, holes, part) in enumerate(parts, 1):
             prepared = self._prepare(ext, cw, start)
             text, area = W.write(prepared, unit, self.sec_dec.value(), self.dist_dec.value(),
                                  "" if len(parts) > 1 else header, commence,
                                  [self._prepare(h, cw) for h in holes])
             poly_area = abs(W.signed_area(ext)) - sum(abs(W.signed_area(h)) for h in holes)
-            part = part_geoms[k - 1] if k - 1 < len(part_geoms) else geom
             good, msg = self._self_check(text, area, poly_area, unit, part, prepared)
             if len(parts) > 1:
                 text, msg = "TRACT %d\n\n%s" % (k, text), "Tract %d: %s" % (k, msg)
@@ -335,7 +335,7 @@ class LegalWriterDialog(QDialog):
         return good, msg + self._scale_sentence()
 
     def _save(self):
-        p, _ = QFileDialog.getSaveFileName(self, "Save legal description", "legal description.txt",
+        p, _ = QFileDialog.getSaveFileName(self, tr("Save legal description"), "legal description.txt",
                                            "Text (*.txt)")
         if p:
             with open(p, "w", encoding="utf-8") as fh:

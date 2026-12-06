@@ -12,8 +12,9 @@ comes with QGIS, and the standard library.
 
 The interface follows the QGIS locale. English, Dutch, French, German, Italian, Japanese,
 Polish, European Portuguese, Simplified Chinese, Spanish, and Swedish are available.
+These translations are machine-made.
 
-**Version 0.10.28.** QGIS 3.40 or newer, including QGIS 4. Test a new office
+**Version 0.10.29.** QGIS 3.40 or newer, including QGIS 4. Test a new office
 database on a copy before you use it for the live roll.
 
 ## Install
@@ -21,9 +22,9 @@ database on a copy before you use it for the live roll.
 From QGIS: **Plugins → Manage and Install Plugins**, search for **Parcel Fabric**,
 and install it. Or install a zip:
 
-1. Download `parcel_fabric-0.10.28.zip` from the
-   [GitHub release](https://github.com/pwizzle77-cmd/qgis_parcel_fabric/releases/tag/v0.10.28),
-   or run `python build_plugin.py` to make `dist/parcel_fabric-0.10.28.zip`.
+1. Download `parcel_fabric-0.10.29.zip` from the
+   [GitHub release](https://github.com/pwizzle77-cmd/qgis_parcel_fabric/releases/tag/v0.10.29),
+   or run `python build_plugin.py` to make `dist/parcel_fabric-0.10.29.zip`.
 2. **Plugins → Install from ZIP** and pick that file.
 3. Enable **Parcel Fabric**.
 

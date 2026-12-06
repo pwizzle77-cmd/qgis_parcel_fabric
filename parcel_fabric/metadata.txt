@@ -3,7 +3,7 @@ name=Parcel Fabric
 qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99
 description=A records-driven parcel fabric for QGIS: enter plats and deeds as COGO traverses, build parcels and lots with true curves, and track every parcel to the record that created it.
-version=0.10.28
+version=0.10.29
 author=Charles
 email=pwizzle77@gmail.com
 about=Parcel Fabric brings the ArcGIS Pro parcel fabric workflow to QGIS. Every line, point and parcel belongs to the legal record (plat, deed, survey) that created it. Enter courses by hand or paste a metes-and-bounds description, check closure, write COGO-attributed lines with true circular arcs, then Build turns closed loops into parcel polygons and corner points with misclose and area computed from the record dimensions. Check Fabric finds open loops, missing COGO and poor closures. Works in a GeoPackage or any database QGIS connects to (PostgreSQL/PostGIS, SQL Server, Oracle). Field names match the ArcGIS Pro parcel fabric so data moves between them. Pure Python, no external dependencies. Independent of Esri.
@@ -11,6 +11,7 @@ tracker=https://github.com/pwizzle77-cmd/qgis_parcel_fabric/issues
 repository=https://github.com/pwizzle77-cmd/qgis_parcel_fabric
 homepage=https://github.com/pwizzle77-cmd/qgis_parcel_fabric
 changelog=
+    0.10.29 - Menus follow the QGIS language (Dutch, French, German, Italian, Japanese, Polish, European Portuguese, Simplified Chinese, Spanish, and Swedish). These translations are machine-made. Merge keeps circular arcs when the parcel table can store them. Least-squares Apply moves the points and lines and rebuilds those parcels together, and puts the map back if a boundary no longer closes.
     0.10.28 - Merges, splits, traverses, and the other edit tools stay on Unposted Parcels until Post, unless that record was posted on purpose. New Record checks Hold until posted, and Recorded on is today. Uncheck Hold only when that record should go straight onto the live map. The parcels a draft will replace stay on the live map. Post is on the toolbar: one record asks you to confirm, and several open a checklist of whole records. Remove draft deletes the selected unposted parcels, or opens a list. Discard unposted deletes that drawing and leaves parcels already on the live map, and their history, alone. Opening a fabric adds the new fields. Find a record matches the name, book, page, parcel id, and the parcel number of a parcel that record created or retired. 12/34 finds book 12 page 34. The legal description opening line no longer names a county.
     0.10.27 - The plugin repository security scan no longer blocks installation. A geometry comparison that fails is still skipped, and a database rollback that cannot finish is written to the QGIS log. Address Lots says "Choose the new lots". The README explains what the plugin does and how a normal day of mapping goes.
     0.10.26 - Use historic lines draws the retired sides of the selected parcel in blue so they can be clicked; every other retired line stays hidden. Parcel History playback starts with the original parcel, then shows the map after each split and merge. The clock's picture of the split day hid the parent, and a parcel with no date stayed on the map the whole time.

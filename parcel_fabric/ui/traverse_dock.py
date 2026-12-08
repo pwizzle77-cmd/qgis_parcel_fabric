@@ -4,19 +4,21 @@
 Preview puts the lines, points and parcel in an unsaved edit; Save keeps it when the traverse is good.
 """
 
+import csv
 import math
 
 from qgis.core import Qgis, QgsFeatureRequest, QgsGeometry, QgsLineString, QgsPoint, QgsPointXY
 from qgis.gui import QgsRubberBand, QgsVertexMarker
-from qgis.PyQt.QtCore import Qt
+from qgis.PyQt.QtCore import QSignalBlocker, Qt
 from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDockWidget, QDoubleSpinBox, QFormLayout, QFrame,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QFileDialog, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton,
+    QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from ..core import cogo as C
+from ..core import cogo_csv
 from ..core import units as U
 from ..core.adjoin import fit_traverse
 from ..core.build import _dates, build_parcels
@@ -122,6 +124,9 @@ class TraverseDock(QDockWidget):
                 b.setToolTip(tip)
             b.clicked.connect(slot)
             rowb.addWidget(b)
+        import_csv = QPushButton(tr("Import CSV…"))
+        import_csv.clicked.connect(self._import_csv)
+        rowb.addWidget(import_csv)
         lay.addLayout(rowb)
 
         opts = QHBoxLayout()
@@ -249,18 +254,21 @@ class TraverseDock(QDockWidget):
 
     def _add_row(self, kind="Line", values=None, at=None):
         self._filling = True
-        r = self.table.rowCount() if at is None else at
-        self.table.insertRow(r)
-        self.table.setCellWidget(r, COL_TYPE, self._combo(["Line", "Curve"], kind))
-        self.table.setCellWidget(r, COL_SIDE, self._combo([("R", "R"), ("L", "L")],
-                                                          (values or {}).get("side", "R")))
-        self.table.setCellWidget(r, COL_CURVE_BY, self._combo(CURVE_BY, (values or {}).get("by", "Arc")))
-        self.table.setCellWidget(r, COL_DIR, self._combo(DIR_KINDS, (values or {}).get("dir", C.DIR_CHORD)))
-        for col, key in ((COL_BEARING, "bearing"), (COL_VALUE, "value"), (COL_RADIUS, "radius")):
-            self.table.setItem(r, col, QTableWidgetItem((values or {}).get(key, "")))
+        r = self._insert_row(kind, values or {}, at)
         self._filling = False
         self._row_kind_changed()
         self.table.setCurrentCell(r, COL_BEARING)
+
+    def _insert_row(self, kind, values, at=None):
+        r = self.table.rowCount() if at is None else at
+        self.table.insertRow(r)
+        self.table.setCellWidget(r, COL_TYPE, self._combo(["Line", "Curve"], kind))
+        self.table.setCellWidget(r, COL_SIDE, self._combo([("R", "R"), ("L", "L")], values.get("side", "R")))
+        self.table.setCellWidget(r, COL_CURVE_BY, self._combo(CURVE_BY, values.get("by", "Arc")))
+        self.table.setCellWidget(r, COL_DIR, self._combo(DIR_KINDS, values.get("dir", C.DIR_CHORD)))
+        for col, key in ((COL_BEARING, "bearing"), (COL_VALUE, "value"), (COL_RADIUS, "radius")):
+            self.table.setItem(r, col, QTableWidgetItem(values.get(key, "")))
+        return r
 
     def _row_kind_changed(self):
         for r in range(self.table.rowCount()):
@@ -580,21 +588,50 @@ class TraverseDock(QDockWidget):
             self.load_courses(dlg.courses, dlg.tie)
             self.dimsrc.setCurrentText("Record")
 
-    def load_courses(self, courses, tie=()):
-        """Replace the grid with these courses (from a description or a deed).
+    def _import_csv(self):
+        title = tr("Import traverse CSV")
+        fab = self.manager.active
+        if fab is None:
+            QMessageBox.information(self, title, tr("Add or create a parcel fabric first."))
+            return
+        path, _ = QFileDialog.getOpenFileName(self, title, "", tr("CSV files (*.csv)"))
+        if not path:
+            return
+        units = {tr("Fabric feet"): fab.foot_m, tr("US survey feet"): U.US_SURVEY_FOOT_M,
+                 tr("International feet"): U.INTL_FOOT_M, tr("Meters"): 1.0}
+        unit, accepted = QInputDialog.getItem(
+            self, title, tr("Distance units in the CSV. Import replaces the course table."),
+            list(units), 0, False)
+        if not accepted:
+            return
+        try:
+            with open(path, encoding="utf-8-sig", newline="") as stream:
+                courses = cogo_csv.read_courses(stream, units[unit] / fab.foot_m)
+        except (OSError, ValueError, csv.Error) as error:
+            QMessageBox.warning(self, title, tr("Could not import the CSV: %s") % error)
+            return
+        self.load_courses(courses, preserve_precision=True)
+
+    def load_courses(self, courses, tie=(), *, preserve_precision=False):
+        """Replace the grid with these courses.
         ``tie``: the calls from the point of commencement to the POB."""
         self._set_tie(tie)
-        self.table.setRowCount(0)
-        for c in courses:
-            if c.is_curve:
-                self._add_row("Curve", {
-                    "bearing": U.azimuth_to_bearing(c.azimuth, 2),
-                    "value": "%.4f" % c.arc_length, "radius": "%.4f" % abs(c.radius),
-                    "side": "R" if c.radius > 0 else "L", "by": "Arc", "dir": c.dir_kind})
-            else:
-                self._add_row("Line", {"bearing": U.azimuth_to_bearing(c.azimuth, 2),
-                                       "value": "%.4f" % c.distance})
-        self._recompute()
+        seconds = 8 if preserve_precision else 2
+        length_format = "" if preserve_precision else ".4f"
+        with QSignalBlocker(self.table):
+            self.table.setRowCount(0)
+            for c in courses:
+                bearing = U.azimuth_to_bearing(c.azimuth, seconds) if c.azimuth is not None else ""
+                if c.is_curve:
+                    self._insert_row("Curve", {
+                        "bearing": bearing, "value": format(c.arc_length, length_format),
+                        "radius": format(abs(c.radius), length_format),
+                        "side": "R" if c.radius > 0 else "L", "dir": c.dir_kind})
+                else:
+                    self._insert_row("Line", {"bearing": bearing, "value": format(c.distance, length_format)})
+            self._row_kind_changed()
+        if self.table.rowCount():
+            self.table.setCurrentCell(self.table.rowCount() - 1, COL_BEARING)
 
     def _compare(self):
         from qgis.core import Qgis as _Q, QgsCoordinateTransform, QgsProject

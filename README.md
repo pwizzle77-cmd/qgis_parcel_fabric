@@ -137,6 +137,10 @@ parcels, and the parcel report lists them as other documents.
   tangent of the previous course. Curves are stored as true arcs.
 - **Paste description** reads a legal description with the COGO Workbench parser
   and lets you review it before the courses fill in.
+- **Import CSV** replaces the courses with a COGO Workbench course table. Use
+  the header `kind,direction,distance,radius,measure,side,basis`. Choose the
+  source distance units when importing, and set the point of beginning in
+  Traverse.
 - Misclose, ratio, and area update as you type. Compass rule adjustment is
   optional.
 - **Preview** draws the lines, points, and parcel without saving. **Clear**

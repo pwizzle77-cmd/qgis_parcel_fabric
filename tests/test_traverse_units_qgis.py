@@ -3,9 +3,10 @@ import json
 import math
 from pathlib import Path
 import sys
+from tempfile import NamedTemporaryFile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
@@ -101,6 +102,46 @@ class TraverseUnitsTests(unittest.TestCase):
         self.assertTrue(any(p.x() == 500000 and p.y() == 500000 for p in points))
         self.assertTrue(all(abs(f['X'] - f.geometry().asPoint().x()) < 1e-8
                             and abs(f['Y'] - f.geometry().asPoint().y()) < 1e-8 for f in fabric.points.getFeatures()))
+
+    def test_workbench_csv_import_converts_units_and_validates_before_replacing(self):
+        from parcel_fabric.core.cogo import DIR_TANGENT
+        from parcel_fabric.ui import traverse_dock as TD
+        fabric = self.fabric()
+        self.traverse(fabric)
+        self.dock.closed.setChecked(False)
+        self.dock._set_tie(self.square()[:1])
+        self.dock.use_tie.setChecked(False)
+        start = self.dock._start()
+        import_button = next(button for button in self.dock.findChildren(TD.QPushButton)
+                             if button.text() == TD.tr("Import CSV…"))
+        header = 'kind,direction,distance,radius,measure,side,basis\n'
+        rows = ('Curve,10.25,180,100,Delta,R,Tangent\n'
+                'Line,280.25,200,,Arc,R,Tangent\n')
+        with NamedTemporaryFile(suffix='.csv', delete=False) as course_file:
+            path = Path(course_file.name)
+        self.addCleanup(path.unlink, missing_ok=True)
+        with patch.object(TD.QFileDialog, 'getOpenFileName', return_value=(str(path), '')), \
+                patch.object(TD.QInputDialog, 'getItem', return_value=('Meters', True)), \
+                patch.object(TD.QMessageBox, 'warning') as warning:
+            path.write_text(header + rows + 'Curve,N,10,5,Arc,R,Radial\n', encoding='utf-8-sig')
+            import_button.click()
+            self.assertIn('Course 3', warning.call_args.args[2])
+            self.assertEqual(self.dock.table.rowCount(), 4)
+            self.assertEqual(len(self.dock.tie), 1)
+            path.write_text(header + rows, encoding='utf-8-sig')
+            import_button.click()
+
+        self.assertEqual(self.dock.table.rowCount(), 2)
+        self.assertEqual(self.dock.tie, [])
+        self.assertEqual(self.dock._start(), start)
+        curve, line = self.dock.courses
+        self.assertEqual(curve.dir_kind, DIR_TANGENT)
+        self.assertAlmostEqual(math.degrees(curve.azimuth), 10.25)
+        self.assertAlmostEqual(curve.radius * fabric.foot_m, 100)
+        self.assertAlmostEqual(curve.delta, math.pi)
+        self.assertAlmostEqual(line.distance * fabric.foot_m, 200)
+        self.assertAlmostEqual(self.dock.result.legs[-1].end[0], start[0])
+        self.assertAlmostEqual(self.dock.result.legs[-1].end[1], start[1])
 
     def test_us_survey_foot_fabric_keeps_existing_geometry(self):
         from parcel_fabric.core import cogo as C
